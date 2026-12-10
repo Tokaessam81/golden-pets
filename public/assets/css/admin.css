@@ -208,3 +208,23 @@ body.admin-body{background:#F6F3EC;display:grid;grid-template-columns:250px 1fr;
 .adm-order-list form{margin:0}
 .hp-order b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--adm-soft,#eef3ec);font-size:13px}
 .adm-form-actions{margin-top:14px}
+
+/* ===== Reports / messages / roles ===== */
+.rep-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.rep-kpi{background:#fff;border:1px solid var(--adm-line,#e2e6e0);border-radius:14px;padding:14px;display:grid;gap:4px}
+.rep-kpi span{font-size:12px;color:#6b7a70}
+.rep-kpi b{font-size:22px}
+.rep-kpi small{font-size:11px;color:#8a968f}
+.sms-queue{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.sms-queue li{border:1px solid var(--adm-line,#e2e6e0);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.sms-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13px}
+.sms-head small{color:#8a968f;font-size:11px}
+.sms-body{margin:0;font-size:13px;line-height:1.7}
+.sms-actions{display:flex;gap:8px;flex-wrap:wrap}
+.sms-actions form{margin:0}
+.tpl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.tpl-card{border:1px solid var(--adm-line,#e2e6e0);border-radius:12px;padding:12px;display:grid;gap:8px;background:#fff}
+.tpl-head{display:flex;justify-content:space-between;font-size:12px;color:#6b7a70}
+.tpl-parts{background:#eef3ec;border-radius:999px;padding:2px 8px}
+.tpl-foot{display:flex;justify-content:space-between;align-items:center}
+.role-form{margin:0}

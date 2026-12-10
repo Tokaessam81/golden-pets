@@ -264,6 +264,7 @@ function admin_product_save(): void
         'weight_step_grams' => max(0, (int)($_POST['weight_step_grams'] ?? 0)),
         'preset_weights' => implode(',', preset_weight_list($_POST['preset_weights'] ?? '')),
         'points_per_product' => max(0, (int)($_POST['points_per_product'] ?? 0)),
+        'low_stock_threshold' => max(0, (int)($_POST['low_stock_threshold'] ?? 5)),
     ];
 
     if ($id > 0) {
@@ -726,6 +727,162 @@ function admin_homepage_move(string $id): void
     csrf_check();
     db_section_move((int)$id, ($_POST['dir'] ?? 'up') === 'down' ? 'down' : 'up');
     redirect('/admin/homepage');
+}
+
+function admin_messages(): void
+{
+    Auth::require();
+    view('admin/messages', [
+        'title'     => 'الرسائل | ' . setting('shop_name'),
+        'templates' => Messaging::templates(false),
+        'pending'   => Messaging::log(50, 'pending'),
+        'sent'      => Messaging::log(30, 'sent'),
+        'optedIn'   => (int)Database::pdo()->query("SELECT COUNT(*) FROM customers c WHERE (SELECT granted FROM consents s WHERE s.customer_id = c.id ORDER BY s.id DESC LIMIT 1) = 1")->fetchColumn(),
+        'optedOut'  => Consent::optedOutCount(),
+    ], 'admin');
+}
+
+function admin_message_template_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $key = trim((string)($_POST['tkey'] ?? ''));
+    if (!preg_match('/^[a-z_]{3,40}$/', $key)) {
+        flash('error', 'مفتاح القالب مش صح.');
+        redirect('/admin/messages');
+    }
+    Messaging::saveTemplate($key, (string)($_POST['body'] ?? ''), isset($_POST['active']) ? 1 : 0);
+    flash('success', 'القالب اتحفظ.');
+    redirect('/admin/messages');
+}
+
+function admin_message_sent(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Messaging::markSent((int)$id);
+    flash('success', 'الرسالة اتعلّمت كمُرسلة.');
+    redirect('/admin/messages');
+}
+
+function admin_marketing_send(): void
+{
+    Auth::require();
+    csrf_check();
+    $body = trim((string)($_POST['body'] ?? ''));
+    if (mb_strlen($body) < 5) {
+        flash('error', 'اكتب نص الرسالة.');
+        redirect('/admin/messages');
+    }
+    $customers = Database::pdo()->query('SELECT id, name, phone FROM customers WHERE verified_at IS NOT NULL')->fetchAll();
+    $res = Messaging::marketing($body, $customers);
+    flash('success', 'اتسجلت ' . $res['sent'] . ' رسالة، و' . $res['skipped'] . ' عميل من غير موافقة اتخطى.');
+    redirect('/admin/messages');
+}
+
+function admin_reports(): void
+{
+    Auth::require();
+    $pdo = Database::pdo();
+    $days = $pdo->query("SELECT date(created_at) AS d, COUNT(*) AS orders, SUM(total) AS total
+        FROM orders WHERE status <> 'cancelled' AND created_at >= date('now','-13 days')
+        GROUP BY d ORDER BY d DESC")->fetchAll();
+    $products = $pdo->query("SELECT oi.name, SUM(oi.qty) AS qty, SUM(oi.line_total) AS total
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        WHERE o.status <> 'cancelled' GROUP BY oi.name ORDER BY total DESC LIMIT 10")->fetchAll();
+    $low = $pdo->query("SELECT name, stock, low_stock_threshold FROM products WHERE active = 1 AND stock <= low_stock_threshold ORDER BY stock ASC LIMIT 20")->fetchAll();
+    $stock = $pdo->query("SELECT COUNT(*) AS items, COALESCE(SUM(stock),0) AS units, COALESCE(SUM(stock * price),0) AS value FROM products WHERE active = 1")->fetch();
+    $points = [
+        'issued' => (int)$pdo->query('SELECT COALESCE(SUM(delta),0) FROM points_ledger WHERE delta > 0')->fetchColumn(),
+        'redeemed' => (int)$pdo->query('SELECT COALESCE(-SUM(delta),0) FROM points_ledger WHERE delta < 0')->fetchColumn(),
+        'outstanding' => (int)$pdo->query('SELECT COALESCE(SUM(points_balance),0) FROM customers')->fetchColumn(),
+        'redemptions' => (int)$pdo->query('SELECT COUNT(*) FROM reward_redemptions')->fetchColumn(),
+    ];
+    $top = $pdo->query("SELECT customer_name, phone, COUNT(*) AS orders, SUM(total) AS total
+        FROM orders WHERE status <> 'cancelled' GROUP BY phone ORDER BY total DESC LIMIT 10")->fetchAll();
+    view('admin/reports', [
+        'title'    => 'التقارير | ' . setting('shop_name'),
+        'days'     => $days,
+        'products' => $products,
+        'low'      => $low,
+        'stock'    => $stock,
+        'points'   => $points,
+        'top'      => $top,
+    ], 'admin');
+}
+
+function admin_users(): void
+{
+    Auth::requireOwner();
+    view('admin/users', [
+        'title' => 'المستخدمين | ' . setting('shop_name'),
+        'users' => Database::pdo()->query('SELECT id, username, display_name, role, last_login_at, created_at FROM admin_users ORDER BY id ASC')->fetchAll(),
+        'roles' => Auth::ROLES,
+        'me'    => Auth::user(),
+    ], 'admin');
+}
+
+function admin_user_save(): void
+{
+    Auth::requireOwner();
+    csrf_check();
+    $id = (int)($_POST['id'] ?? 0);
+    $username = strtolower(trim((string)($_POST['username'] ?? '')));
+    $name = trim((string)($_POST['display_name'] ?? ''));
+    $role = isset(Auth::ROLES[$_POST['role'] ?? '']) ? (string)$_POST['role'] : 'viewer';
+    $pass = (string)($_POST['password'] ?? '');
+    $pdo = Database::pdo();
+    if (!preg_match('/^[a-z0-9_.]{3,30}$/', $username) || mb_strlen($name) < 2) {
+        flash('error', 'اسم المستخدم أو الاسم مش صح.');
+        redirect('/admin/users');
+    }
+    if ($id > 0) {
+        $pdo->prepare('UPDATE admin_users SET username = ?, display_name = ?, role = ? WHERE id = ?')
+            ->execute([$username, $name, $role, $id]);
+        if ($pass !== '') {
+            if (strlen($pass) < 8) {
+                flash('error', 'كلمة السر ٨ حروف على الأقل.');
+                redirect('/admin/users');
+            }
+            $pdo->prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?')->execute([password_hash($pass, PASSWORD_DEFAULT), $id]);
+        }
+    } else {
+        if (strlen($pass) < 8) {
+            flash('error', 'كلمة السر ٨ حروف على الأقل.');
+            redirect('/admin/users');
+        }
+        $chk = $pdo->prepare('SELECT COUNT(*) FROM admin_users WHERE username = ?');
+        $chk->execute([$username]);
+        if ((int)$chk->fetchColumn() > 0) {
+            flash('error', 'اسم المستخدم محجوز.');
+            redirect('/admin/users');
+        }
+        $pdo->prepare('INSERT INTO admin_users (username, password_hash, display_name, role, created_at) VALUES (?,?,?,?,?)')
+            ->execute([$username, password_hash($pass, PASSWORD_DEFAULT), $name, $role, date('Y-m-d H:i:s')]);
+    }
+    flash('success', 'المستخدم اتحفظ.');
+    redirect('/admin/users');
+}
+
+function admin_user_delete(string $id): void
+{
+    Auth::requireOwner();
+    csrf_check();
+    $me = Auth::user();
+    if ((int)$id === (int)$me['id']) {
+        flash('error', 'مش ممكن تشيل حسابك.');
+        redirect('/admin/users');
+    }
+    $cnt = (int)Database::pdo()->query("SELECT COUNT(*) FROM admin_users WHERE role = 'owner'")->fetchColumn();
+    $st = Database::pdo()->prepare('SELECT role FROM admin_users WHERE id = ?');
+    $st->execute([(int)$id]);
+    if ($st->fetchColumn() === 'owner' && $cnt <= 1) {
+        flash('error', 'لازم يفضل مالك واحد على الأقل.');
+        redirect('/admin/users');
+    }
+    Database::pdo()->prepare('DELETE FROM admin_users WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'المستخدم اتشال.');
+    redirect('/admin/users');
 }
 
 function admin_otp_queue(): void

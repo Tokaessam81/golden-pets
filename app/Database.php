@@ -441,6 +441,20 @@ final class Database
             id $pk, skey VARCHAR(40) NOT NULL UNIQUE, title VARCHAR(160) NOT NULL DEFAULT '',
             subtitle VARCHAR(300) NOT NULL DEFAULT '', active INT NOT NULL DEFAULT 1, sort INT NOT NULL DEFAULT 0
         )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS sms_templates (
+            id $pk, tkey VARCHAR(40) NOT NULL UNIQUE, body VARCHAR(300) NOT NULL DEFAULT '',
+            active INT NOT NULL DEFAULT 1, updated_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS sms_log (
+            id $pk, phone VARCHAR(20) NOT NULL, tkey VARCHAR(40) NOT NULL DEFAULT '', body VARCHAR(400) NOT NULL DEFAULT '',
+            parts INT NOT NULL DEFAULT 1, status VARCHAR(10) NOT NULL DEFAULT 'pending', kind VARCHAR(12) NOT NULL DEFAULT 'transactional',
+            order_id INT NULL, customer_id INT NULL, error VARCHAR(200) NOT NULL DEFAULT '',
+            created_at VARCHAR(19) NOT NULL, sent_at VARCHAR(19) NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS consents (
+            id $pk, customer_id INT NOT NULL, phone VARCHAR(20) NOT NULL DEFAULT '', channel VARCHAR(12) NOT NULL DEFAULT 'sms',
+            granted INT NOT NULL DEFAULT 0, source VARCHAR(20) NOT NULL DEFAULT 'checkout', created_at VARCHAR(19) NOT NULL
+        )$engine");
         $pdo->exec("CREATE TABLE IF NOT EXISTS customers (
             id $pk, phone VARCHAR(20) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL DEFAULT '',
             password_hash VARCHAR(255) NOT NULL, verified_at VARCHAR(19) NULL,
@@ -524,6 +538,33 @@ final class Database
             // الفهارس موجودة
         }
 
+        // قوالب الرسائل الافتراضية (٧٠ حرف للجزء) + عمود حد المخزون المنخفض + أدوار المستخدمين
+        try {
+            $templates = [
+                ['order_pending',   'جولدن بيتس: وصلنا طلبك {code} بـ {total}. هنكلمك للتأكيد.'],
+                ['order_confirmed', 'جولدن بيتس: طلبك {code} اتأكد وهنبدأ التجهيز. شكرًا {name}!'],
+                ['order_shipped',   'جولدن بيتس: طلبك {code} في الطريق ليك. خليك مستعد للمندوب.'],
+                ['order_delivered', 'جولدن بيتس: طلبك {code} اتسلم. لو فيه أي مشكلة كلمنا.'],
+                ['order_preparing', 'جولدن بيتس: بنجهز طلبك {code} دلوقتي. هيتحرك قريب.'],
+                ['order_cancelled', 'جولدن بيتس: طلبك {code} اتلغى. لو ده مش صح كلمنا على واتساب.'],
+            ];
+            $cnt = (int)$pdo->query('SELECT COUNT(*) FROM sms_templates')->fetchColumn();
+            if ($cnt === 0) {
+                $ins = $pdo->prepare('INSERT INTO sms_templates (tkey, body, active, updated_at) VALUES (?,?,1,?)');
+                foreach ($templates as $t) {
+                    $ins->execute([$t[0], $t[1], date('Y-m-d H:i:s')]);
+                }
+            }
+        } catch (Throwable $e) {
+            // الجدول لسه ما اتعملش
+        }
+        try {
+            $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sms_log_status ON sms_log (status)');
+            $pdo->exec('CREATE INDEX IF NOT EXISTS idx_consents_customer ON consents (customer_id)');
+        } catch (Throwable $e) {
+            // الفهارس موجودة
+        }
+
         $add = [
             'products' => [
                 'sale_mode'         => "VARCHAR(10) NOT NULL DEFAULT 'sealed'",
@@ -533,6 +574,7 @@ final class Database
                 'weight_step_grams' => 'INT NOT NULL DEFAULT 0',
                 'preset_weights'    => "VARCHAR(200) NOT NULL DEFAULT ''",
                 'points_per_product' => 'INT NOT NULL DEFAULT 0',
+                'low_stock_threshold' => 'INT NOT NULL DEFAULT 5',
             ],
             'product_variants' => [
                 'unit_weight_grams' => 'INT NOT NULL DEFAULT 0',
@@ -543,6 +585,10 @@ final class Database
             ],
             'customers' => [
                 'points_balance'    => 'INT NOT NULL DEFAULT 0',
+                'marketing_token'   => 'VARCHAR(40) NULL',
+            ],
+            'admin_users' => [
+                'role'              => "VARCHAR(12) NOT NULL DEFAULT 'owner'",
             ],
             'orders' => [
                 'customer_id'       => 'INT NULL',

@@ -184,6 +184,11 @@ function db_create_order(array $in, array $items): array
             ->execute([$orderId, 'pending', 'تم استلام الطلب', $now]);
 
         $pdo->commit();
+        try {
+            Messaging::orderStatus($orderId, 'pending');
+        } catch (Throwable $e) {
+            // الرسالة مش حرجة
+        }
         return ['id' => $orderId, 'code' => $orderCode, 'subtotal' => $subtotal, 'delivery' => $delivery, 'discount' => $discount, 'total' => $total];
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -363,6 +368,12 @@ function db_set_status(int $orderId, string $status, string $note = ''): void
             Inventory::releaseOrder($pdo, $orderId, 'إلغاء الطلب');
         }
         $pdo->commit();
+        // رسالة الحالة: بعد الحفظ، وعشان أي مشكلة في الرسائل ما ترجعش الطلب
+        try {
+            Messaging::orderStatus($orderId, $status);
+        } catch (Throwable $e) {
+            // تسجيل الرسالة مش حرج
+        }
     } catch (Throwable $e) {
         $pdo->rollBack();
         throw $e;

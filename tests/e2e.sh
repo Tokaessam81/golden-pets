@@ -183,7 +183,7 @@ ck "الرصيد طلع فوق ٦٠" 1 "$(q "select case when points_balance>60 
 
 echo "== 7ج. العروض والصفحة الرئيسية =="
 T=$(tok $AJ /admin/offers)
-ck "إضافة عرض منتج" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=0&title=عرض رويال ١٥٪&type=product&value_type=percent&value=15&min_total=0&priority=5&active=on&targets[]=1" $BASE/admin/offers/save)"
+ck "إضافة عرض منتج" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=0&title=عرض رويال ١٥٪&type=product&value_type=percent&value=15&min_total=0&priority=5&active=on&targets_p[]=1" $BASE/admin/offers/save)"
 ck "العرض اتسجل" 1 "$(q "select count(*) from discounts where title='عرض رويال ١٥٪'")"
 ck "الهدف اتسجل" 1 "$(q "select count(*) from discount_targets where target_id=1")"
 ck "صفحة العروض" 200 "$(code -b $AJ $BASE/admin/offers)"
@@ -216,6 +216,79 @@ ck "القسم المقفول مش في الصفحة" 0 "$(curl -s $BASE/ | grep
 T=$(tok $AJ /admin/homepage)
 ck "رجّع القسم" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&title[$SEC]=محتاج تعرف حاجة؟&active[$SEC]=on" $BASE/admin/homepage/save)"
 
+
+echo "== 7ج. الرسائل والتقارير والأدوار =="
+ck "صفحة التقارير" 200 "$(code -b $AJ $BASE/admin/reports)"
+curl -s -b $AJ $BASE/admin/reports -o /tmp/rp1.html
+has "مبيعات اليوم في التقارير" "مبيعات" /tmp/rp1.html
+has "الأكثر مبيعًا" "الأكثر مبيعًا" /tmp/rp1.html
+has "مخزون قرب يخلص" "مخزون قرب يخلص" /tmp/rp1.html
+has "أفضل العملاء" "أفضل العملاء" /tmp/rp1.html
+ck "صفحة الرسائل" 200 "$(code -b $AJ $BASE/admin/messages)"
+curl -s -b $AJ $BASE/admin/messages -o /tmp/rp2.html
+has "الطابور في صفحة الرسائل" "طابور الإرسال" /tmp/rp2.html
+# رسالة الطلب اللي اتعمل في قسم العروض اتسجلت في الطابور
+ck "رسالة الطلب في الطابور" 1 "$(q "select count(*) from sms_log where phone='01011112222' and tkey='order_pending'")"
+SID=$(q "select id from sms_log where phone='01011112222' and tkey='order_pending' order by id desc limit 1")
+T=$(tok $AJ /admin/messages)
+ck "علّم كمرسل" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T" $BASE/admin/messages/$SID/sent)"
+ck "الحالة بقت sent" "sent" "$(q "select status from sms_log where id=$SID")"
+# تعديل قالب
+T=$(tok $AJ /admin/messages)
+ck "حفظ قالب" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&tkey=order_shipped&body=جولدن بيتس: طلبك {code} اتبعت يا {name}&active=on" $BASE/admin/messages/template)"
+ck "القالب اتحدث" 1 "$(q "select case when body like '%اتبعت يا%' then 1 else 0 end from sms_templates where tkey='order_shipped'")"
+# حد المخزون للمنتج
+T=$(tok $AJ /admin/products/1/edit)
+ck "حفظ حد المخزون" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=1&name=رويال كانين ماكسي أدالت&slug=royal-canin-maxi&category_id=1&price=1250&stock=6&low_stock_threshold=10&sale_mode=sealed&active=on" $BASE/admin/products/save)"
+ck "الحد اتحفظ" 10 "$(q "select low_stock_threshold from products where id=1")"
+curl -s -b $AJ $BASE/admin/reports -o /tmp/rp3.html
+has "المنتج في النواقص بعد رفع الحد" "رويال كانين" /tmp/rp3.html
+# موافقة التسويق من الشيك أوت
+T=$(tok $LJ /product/whiskas-dry)
+curl -s -b $LJ -c $LJ -X POST -d "_csrf=$T&product_id=2&qty=1" -o /dev/null $BASE/cart/add
+ck "خانة الموافقة في الشيك أوت" 1 "$(curl -s -b $LJ $BASE/checkout | grep -c 'consent-check')"
+T=$(tok $LJ /checkout)
+curl -s -b $LJ -c $LJ -X POST -d "_csrf=$T&customer_name=عميل نقاط&phone=01123456789&governorate=المنوفية&city=شبين الكوم&address=شارع الجيش ١٢&marketing_optin=on" -o /dev/null $BASE/checkout
+ck "الموافقة اتسجلت" 1 "$(q "select granted from consents where customer_id=$CUST order by id desc limit 1")"
+ck "مصدر الموافقة checkout" "checkout" "$(q "select source from consents where customer_id=$CUST order by id desc limit 1")"
+TOK=$(q "select marketing_token from customers where id=$CUST")
+ck "صفحة إلغاء الاشتراك" 200 "$(code $BASE/unsubscribe?t=$TOK)"
+ck "الإلغاء من الرابط" 200 "$(code "$BASE/unsubscribe?t=$TOK")"
+ck "الموافقة اتلغت" 0 "$(q "select granted from consents where customer_id=$CUST order by id desc limit 1")"
+ck "الرابط الغلط مرفوض" 404 "$(code "$BASE/unsubscribe?t=bad")"
+ck "رابط الإلغاء مش بيبعت للغير" 0 "$(q "select count(*) from consents where source='unsubscribe' and customer_id<>$CUST")"
+
+# رسالة ترويجية للعملاء الموافقين بس
+BEFORE=$(q "select count(*) from sms_log where kind='marketing'")
+T=$(tok $AJ /admin/messages)
+ck "إرسال رسالة ترويجية" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&body=جولدن بيتس: خصم ١٠٪ النهاردة على أكل القطط" $BASE/admin/messages/marketing)"
+ck "مفيش رسالة لعميل ملغي" 0 "$(q "select count(*) from sms_log where kind='marketing' and phone='01123456789'")"
+# الأدوار
+ck "صفحة المستخدمين للمالك" 200 "$(code -b $AJ $BASE/admin/users)"
+T=$(tok $AJ /admin/users)
+ck "إضافة مستخدم مشاهدة" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=0&username=viewer1&display_name=مشاهدة&role=viewer&password=ViewerPass123" $BASE/admin/users/save)"
+T=$(tok $AJ /admin/users)
+ck "إضافة مستخدم مدير" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=0&username=manager1&display_name=مدير&role=manager&password=ManagerPass123" $BASE/admin/users/save)"
+ck "الأدوار اتسجلت" 2 "$(q "select count(*) from admin_users where username in ('viewer1','manager1')")"
+# دخول المشاهدة: يشوف اللوحة بس مش يعدل
+VJ=/tmp/gp-vj.txt; rm -f $VJ
+T=$(tok $VJ /admin/login)
+curl -s -b $VJ -c $VJ -X POST -d "_csrf=$T&username=viewer1&password=ViewerPass123" -o /dev/null $BASE/admin/login
+ck "المشاهدة يشوف الطلبات" 200 "$(code -b $VJ $BASE/admin/orders)"
+ck "المشاهدة مش يشوف المستخدمين" 302 "$(code -b $VJ $BASE/admin/users)"
+T=$(tok $VJ /admin/products/1/edit)
+ck "المشاهدة مش يعدل منتج" 302 "$(code -b $VJ -c $VJ -X POST -d "_csrf=$T&id=1&name=اسم متغير&slug=royal-canin-maxi&category_id=1&price=999&stock=6&sale_mode=sealed&active=on" $BASE/admin/products/save)"
+ck "اسم المنتج ما اتغيرش" 0 "$(q "select count(*) from products where name='اسم متغير'")"
+ck "المشاهدة مش يبعت رسائل" 302 "$(code -b $VJ -c $VJ -X POST -d "_csrf=$T&body=تجربة" $BASE/admin/messages/marketing)"
+# دخول المدير: يعدل بس مش يدير مستخدمين
+MJ=/tmp/gp-mj.txt; rm -f $MJ
+T=$(tok $MJ /admin/login)
+curl -s -b $MJ -c $MJ -X POST -d "_csrf=$T&username=manager1&password=ManagerPass123" -o /dev/null $BASE/admin/login
+ck "المدير يعدل منتج" 302 "$(code -b $MJ -c $MJ -X POST -d "_csrf=$T&id=1&name=رويال كانين ماكسي أدالت&slug=royal-canin-maxi&category_id=1&price=1250&stock=6&low_stock_threshold=10&sale_mode=sealed&active=on" $BASE/admin/products/save)"
+ck "المدير مش يدير مستخدمين" 302 "$(code -b $MJ $BASE/admin/users)"
+TA=$(tok $AJ /admin/users)
+ck "المالك مش يتشال" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$TA" $BASE/admin/users/1/delete)"
+ck "المالك لسه موجود" 1 "$(q "select count(*) from admin_users where role='owner'")"
 
 echo "== 8. الأمان =="
 ck "POST بدون CSRF مرفوض" 419 "$(code -X POST -d "product_id=1&qty=1" $BASE/cart/add)"

@@ -10,7 +10,7 @@ final class Auth
         }
         static $user = null;
         if ($user === null) {
-            $st = Database::pdo()->prepare('SELECT id, username, display_name, last_login_at FROM admin_users WHERE id = ?');
+            $st = Database::pdo()->prepare('SELECT id, username, display_name, last_login_at, role FROM admin_users WHERE id = ?');
             $st->execute([$_SESSION['admin_id']]);
             $user = $st->fetch() ?: null;
         }
@@ -20,6 +20,45 @@ final class Auth
     public static function check(): bool
     {
         return self::user() !== null;
+    }
+
+    public const ROLES = ['owner' => 'مالك', 'manager' => 'مدير', 'viewer' => 'مشاهدة فقط'];
+
+    public static function role(): string
+    {
+        $u = self::user();
+        $r = (string)($u['role'] ?? 'owner');
+        return isset(self::ROLES[$r]) ? $r : 'viewer';
+    }
+
+    public static function isOwner(): bool
+    {
+        return self::role() === 'owner';
+    }
+
+    /** المشاهدة فقط ما بيعملش أي تعديل. */
+    public static function canManage(): bool
+    {
+        return in_array(self::role(), ['owner', 'manager'], true);
+    }
+
+    /** الأدوار والإعدادات الحساسة للمالك بس. */
+    public static function requireOwner(): void
+    {
+        self::require();
+        if (!self::isOwner()) {
+            flash('error', 'الإجراء ده للمالك بس.');
+            redirect('/admin');
+        }
+    }
+
+    public static function requireManage(): void
+    {
+        self::require();
+        if (!self::canManage()) {
+            flash('error', 'حسابك للعرض بس، مش مسموح تعدّل.');
+            redirect('/admin');
+        }
     }
 
     public static function require(): void

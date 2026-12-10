@@ -4,6 +4,13 @@
     <div>
       <h1>أهلًا <?= e($customer['name']) ?></h1>
       <p class="muted" dir="ltr"><?= e($customer['phone']) ?></p>
+      <form class="acct-consent" method="post" action="<?= e(url('/account/marketing')) ?>">
+        <?= csrf_field() ?>
+        <label class="consent-check">
+          <input type="checkbox" name="marketing_optin" value="1" <?= !empty($marketingOptIn) ? 'checked' : '' ?> onchange="this.form.submit()">
+          <span>موافق أوصلني رسائل وعروض على رقمي. تقدر تلغي في أي وقت.</span>
+        </label>
+      </form>
       <p class="acct-points"><?= (int)($customer['points_balance'] ?? 0) ?> نقطة · <a href="<?= e(url('/account/rewards')) ?>">مكافآتي</a></p>
     </div>
   </div>

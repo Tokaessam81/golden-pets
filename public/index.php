@@ -58,6 +58,8 @@ $routes = [
     ['GET',  '#^/account/orders$#',            'account_orders'],
     ['GET',  '#^/account/orders/(\d+)$#',      'account_order_show'],
     ['POST', '#^/account/orders/(\d+)/reorder$#', 'account_reorder'],
+    ['POST', '#^/account/marketing$#',         'account_marketing'],
+    ['GET',  '#^/unsubscribe$#',               'unsubscribe'],
     ['GET',  '#^/account/rewards$#',           'account_rewards'],
     ['POST', '#^/account/rewards/redeem$#',    'account_redeem'],
     ['GET',  '#^/account/addresses$#',         'account_addresses'],
@@ -104,6 +106,14 @@ $routes = [
     ['GET',  '#^/admin/homepage$#',            'admin_homepage'],
     ['POST', '#^/admin/homepage/save$#',       'admin_homepage_save'],
     ['POST', '#^/admin/homepage/(\d+)/move$#', 'admin_homepage_move'],
+    ['GET',  '#^/admin/messages$#',            'admin_messages'],
+    ['POST', '#^/admin/messages/template$#',   'admin_message_template_save'],
+    ['POST', '#^/admin/messages/(\d+)/sent$#', 'admin_message_sent'],
+    ['POST', '#^/admin/messages/marketing$#',  'admin_marketing_send'],
+    ['GET',  '#^/admin/reports$#',             'admin_reports'],
+    ['GET',  '#^/admin/users$#',               'admin_users'],
+    ['POST', '#^/admin/users/save$#',          'admin_user_save'],
+    ['POST', '#^/admin/users/(\d+)/delete$#',  'admin_user_delete'],
     ['GET',  '#^/admin/otp$#',                 'admin_otp_queue'],
     ['POST', '#^/admin/otp/(\d+)/resend$#',    'admin_otp_resend'],
     ['POST', '#^/admin/otp/(\d+)/regenerate$#','admin_otp_regenerate'],
@@ -117,6 +127,16 @@ foreach ($routes as [$m, $pattern, $handler]) {
         continue;
     }
     if (preg_match($pattern, $path, $mch)) {
+        if (str_starts_with($path, '/admin') && !in_array($path, ['/admin/login', '/admin/logout'], true)) {
+            if ($method === 'POST' && !Auth::canManage()) {
+                flash('error', 'حسابك للعرض بس، مش مسموح تعدّل.');
+                redirect('/admin');
+            }
+            if (preg_match('#^/admin/(users|settings)#', $path) && !Auth::isOwner()) {
+                flash('error', 'الشاشة دي للمالك بس.');
+                redirect('/admin');
+            }
+        }
         $handler(...array_slice($mch, 1));
         return;
     }

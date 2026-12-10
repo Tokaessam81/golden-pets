@@ -81,6 +81,14 @@
       <p class="hint">مفيش دفع أونلاين ومش بنطلب بيانات كارت. بتدفع للمندوب عند التسليم.</p>
     </div>
 
+    <?php if (!empty($customer)): ?>
+      <label class="consent-check">
+        <input type="checkbox" name="marketing_optin" value="1" <?= !empty($marketingOptIn) ? 'checked' : '' ?>>
+        <span>موافق أوصلني رسائل وعروض على واتساب/SMS من جولدن بيتس. تقدر تلغي في أي وقت.</span>
+      </label>
+    <?php else: ?>
+      <p class="hint">عايز عروض على رقمك؟ سجّل حسابك بعد الطلب وفعّل الموافقة من صفحة حسابك.</p>
+    <?php endif; ?>
     <button class="btn btn-primary btn-lg btn-block" type="submit">أكد الطلب</button>
     <p class="terms">بتأكيد الطلب، إنت موافق على سياسة التوصيل والاستبدال.</p>
   </form>

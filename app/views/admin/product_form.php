@@ -22,6 +22,7 @@
         <label class="field"><span>السعر (ج.م)</span><input type="number" name="price" step="0.01" min="0" value="<?= e($isEdit ? $product['price'] : '') ?>" required></label>
         <label class="field"><span>قبل الخصم (اختياري)</span><input type="number" name="old_price" step="0.01" min="0" value="<?= e($isEdit && $product['old_price'] ? $product['old_price'] : '') ?>"></label>
         <label class="field"><span>المخزون</span><input type="number" name="stock" min="0" value="<?= e($isEdit ? $product['stock'] : '20') ?>" required></label>
+        <label class="field"><span>حد التنبيه للمخزون</span><input type="number" name="low_stock_threshold" min="0" value="<?= e($isEdit ? ($product['low_stock_threshold'] ?? 5) : 5) ?>"><small class="muted">لما المخزون يوصل للرقم ده المنتج يظهر في قائمة النواقص.</small></label>
       </div>
       <label class="field"><span>وصف قصير (يظهر في الكارت)</span><input type="text" name="short_desc" value="<?= e($isEdit ? $product['short_desc'] : '') ?>" maxlength="400"></label>
       <label class="field"><span>الوصف الكامل</span><textarea name="description" rows="6"><?= e($isEdit ? $product['description'] : '') ?></textarea></label>

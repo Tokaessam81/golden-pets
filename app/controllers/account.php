@@ -209,6 +209,8 @@ function account_home(): void
         'customer' => $c,
         'orders'   => $orders,
         'addresses'=> Customer::addresses((int)$c['id']),
+        'marketingOptIn' => Consent::canSendMarketing((int)$c['id']),
+        'optOutLink' => url('/unsubscribe?t=' . Consent::token((int)$c['id'])),
     ]);
 }
 
@@ -297,6 +299,32 @@ function account_redeem(): void
     $res = Points::redeem((int)$c['id'], (int)($_POST['reward_id'] ?? 0));
     flash($res['ok'] ? 'success' : 'error', $res['ok'] ? 'المكافأة اتسجلت! هتتخصم أوتوماتيك عند الدفع.' : $res['error']);
     redirect('/account/rewards');
+}
+
+function account_marketing(): void
+{
+    csrf_check();
+    $c = Customer::current();
+    if (!$c) {
+        redirect('/account/login');
+    }
+    $want = !empty($_POST['marketing_optin']);
+    Consent::grant((int)$c['id'], (string)$c['phone'], 'account', $want ? 1 : 0);
+    flash('success', $want ? 'اتسجلت موافقتك على الرسائل والعروض.' : 'اتلغت الرسائل الترويجية.');
+    redirect('/account');
+}
+
+function unsubscribe(): void
+{
+    $token = trim((string)($_GET['t'] ?? ''));
+    $c = Consent::byToken($token);
+    if (!$c) {
+        http_response_code(404);
+        view('unsubscribed', ['title' => 'الرابط مش صحيح', 'ok' => false, 'customer' => null]);
+        return;
+    }
+    Consent::grant((int)$c['id'], (string)$c['phone'], 'unsubscribe', 0);
+    view('unsubscribed', ['title' => 'تم إلغاء الرسائل', 'ok' => true, 'customer' => $c]);
 }
 
 function account_addresses(): void

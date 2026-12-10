@@ -40,7 +40,12 @@
     <a class="<?= str_contains($cur, '/admin/homepage') || str_contains($cur, '/admin/banners') ? 'is-active' : '' ?>" href="<?= e(url('/admin/homepage')) ?>">الرئيسية</a>
     <a class="<?= str_contains($cur, '/admin/rewards') ? 'is-active' : '' ?>" href="<?= e(url('/admin/rewards')) ?>">المكافآت</a>
     <a class="<?= str_contains($cur, '/admin/suggestions') ? 'is-active' : '' ?>" href="<?= e(url('/admin/suggestions')) ?>">أبسيل السلة</a>
+    <a class="<?= str_contains($cur, '/admin/reports') ? 'is-active' : '' ?>" href="<?= e(url('/admin/reports')) ?>">التقارير</a>
+    <a class="<?= str_contains($cur, '/admin/messages') ? 'is-active' : '' ?>" href="<?= e(url('/admin/messages')) ?>">الرسائل</a>
     <a class="<?= str_contains($cur, '/admin/otp') ? 'is-active' : '' ?>" href="<?= e(url('/admin/otp')) ?>">أكواد التحقق</a>
+    <?php if (Auth::isOwner()): ?>
+      <a class="<?= str_contains($cur, '/admin/users') ? 'is-active' : '' ?>" href="<?= e(url('/admin/users')) ?>">المستخدمين</a>
+    <?php endif; ?>
     <a class="<?= str_contains($cur, '/admin/settings') ? 'is-active' : '' ?>" href="<?= e(url('/admin/settings')) ?>">الإعدادات</a>
   </nav>
   <div class="adm-side-foot">

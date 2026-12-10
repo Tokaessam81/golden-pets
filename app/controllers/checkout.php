@@ -26,6 +26,7 @@ function checkout_show(): void
         'discount'     => Cart::discount($subtotal),
         'coupon'       => Cart::coupon(),
         'governorates' => GOVERNORATES,
+        'marketingOptIn' => $customer ? Consent::canSendMarketing((int)$customer['id']) : false,
     ]);
 }
 
@@ -119,6 +120,19 @@ function checkout_place(): void
         $data['address_label'] = $saved ? (string)($saved['label'] ?: '') : '';
     }
     $order = db_create_order($data, $items);
+    if ($customer) {
+        $cid = (int)$customer['id'];
+        $want = !empty($_POST['marketing_optin']);
+        $now = Consent::canSendMarketing($cid);
+        if ($want && !$now) {
+            Consent::grant($cid, $data['phone'], 'checkout', 1);
+            Consent::token($cid);
+        } elseif (!$want && $now) {
+            Consent::grant($cid, $data['phone'], 'checkout', 0);
+        } elseif ($want && $now) {
+            Consent::grant($cid, $data['phone'], 'checkout', 1);
+        }
+    }
     if (!empty($data['redemption_id'])) {
         Points::markUsed((int)$data['redemption_id'], (int)$order['id']);
     }
