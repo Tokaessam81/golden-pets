@@ -5,5 +5,6 @@
   <label class="field"><span>كلمة السر</span><input type="password" name="password" required autocomplete="current-password"></label>
   <button class="btn btn-primary btn-lg" type="submit">دخول</button>
   <p class="acct-alt"><a href="<?= e(url('/account/forgot')) ?>">نسيت كلمة السر؟</a> · <a href="<?= e(url('/account/register')) ?>">حساب جديد</a></p>
+  <p class="acct-alt acct-alt-dim"><a href="<?= e(url('/admin/login')) ?>">دخول الإدارة من هنا</a></p>
 </form>
 <?php $body = ob_get_clean(); $heading = 'تسجيل الدخول'; $sub = 'برقم موبايلك وكلمة السر.'; require __DIR__ . '/_auth.php'; ?>
