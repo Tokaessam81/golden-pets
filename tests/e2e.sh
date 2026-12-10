@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# اختبار شامل للموقع (متجر + لوحة تحكم + أمان). يشتغل على سيرفر محلي.
+set -u
+BASE="${BASE:-http://127.0.0.1:8099}"
+DB="${DB:-$PWD/storage/goldenpets.sqlite}"
+export GPDB="$DB"
+PASS=0; FAIL=0
+ck(){ # ck "name" expected actual
+  if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf '  ok   %s\n' "$1";
+  else FAIL=$((FAIL+1)); printf '  FAIL %s → expected [%s] got [%s]\n' "$1" "$2" "$3"; fi
+}
+has(){ # has "name" needle haystack-file
+  if grep -qF -- "$2" "$3"; then PASS=$((PASS+1)); printf '  ok   %s\n' "$1";
+  else FAIL=$((FAIL+1)); printf '  FAIL %s → [%s] not found\n' "$1" "$2"; fi
+}
+not(){ if grep -qF -- "$2" "$3"; then FAIL=$((FAIL+1)); printf '  FAIL %s → [%s] should be absent\n' "$1" "$2";
+       else PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; fi }
+tok(){ curl -s -b "$1" -c "$1" "$BASE$2" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//'; }
+code(){ curl -s -o /dev/null -w '%{http_code}' "$@"; }
+q(){ /tmp/php8.4.23/php -r '$p=new PDO("sqlite:".getenv("GPDB"));$s=$p->query($argv[1]);$r=$s->fetch(PDO::FETCH_NUM);echo $r?$r[0]:"";' -- "$1" 2>/dev/null; }
+CJ=/tmp/gp-cj.txt; AJ=/tmp/gp-aj.txt; rm -f $CJ $AJ
+
+echo "== 1. المتجر =="
+ck "الرئيسية" 200 "$(code $BASE/)"
+ck "المتجر" 200 "$(code $BASE/shop)"
+ck "قسم قطط" 200 "$(code "$BASE/shop?cat=cats")"
+curl -s "$BASE/shop?q=%D8%B1%D9%88%D9%8A%D8%A7%D9%84" -o /tmp/s1.html
+has "البحث بيرجع نتيجة" "رويال كانين" /tmp/s1.html
+curl -s "$BASE/shop?cat=dogs" -o /tmp/s2.html; not "الفلترة بتشيل باقي الأقسام" "ويسكاس دراي" /tmp/s2.html
+ck "صفحة منتج" 200 "$(code $BASE/product/whiskas-dry)"
+ck "منتج مش موجود" 404 "$(code $BASE/product/no-such-thing)"
+ck "صفحة 404" 404 "$(code $BASE/whatever)"
+ck "تتبع الطلب" 200 "$(code $BASE/track)"
+
+echo "== 2. السلة =="
+T=$(tok $CJ /product/royal-canin-maxi)
+ck "توكن CSRF موجود" 64 "${#T}"
+ck "إضافة للسلة" 302 "$(code -b $CJ -c $CJ -X POST -d "_csrf=$T&product_id=1&qty=1" $BASE/cart/add)"
+curl -s -b $CJ -c $CJ "$BASE/cart" -o /tmp/s3.html
+has "المنتج في السلة" "رويال كانين" /tmp/s3.html
+has "المجموع صح" "4,850" /tmp/s3.html
+T=$(tok $CJ /cart)
+ck "تحديث الكمية" 302 "$(code -b $CJ -c $CJ -X POST -d "_csrf=$T&key=1-0&qty=1" $BASE/cart/update)"
+ck "كوبون غلط مرفوض" 302 "$(code -b $CJ -c $CJ -X POST -d "_csrf=$T&code=NOPE99" $BASE/cart/coupon)"
+ck "كوبون صح" 302 "$(code -b $CJ -c $CJ -X POST -d "_csrf=$T&code=WELCOME10" $BASE/cart/coupon)"
+curl -s -b $CJ -c $CJ "$BASE/cart" -o /tmp/s4.html
+has "الخصم ظاهر" "485" /tmp/s4.html
+
+echo "== 3. الدفع (كاش عند الاستلام) =="
+T=$(tok $CJ /checkout)
+ck "رفض رقم غلط" 302 "$(code -b $CJ -c $CJ -X POST -d "_csrf=$T&customer_name=توقة عصام&phone=12345&governorate=المنوفية&city=شبين الكوم&address=شارع الجمهورية 12 الدور الثاني" $BASE/checkout)"
+curl -s -b $CJ -c $CJ -X POST -d "_csrf=$T&customer_name=توقة عصام&phone=01025293240&governorate=المنوفية&city=شبين الكوم&address=شارع الجمهورية 12 الدور الثاني&notes=كلمني قبل الوصول" -D /tmp/h1.txt -o /tmp/b1.html $BASE/checkout
+LOC=$(grep -i '^location:' /tmp/h1.txt | tr -d '\r' | awk '{print $2}')
+CODE=$(echo "$LOC" | sed 's#.*/order/##')
+ck "الطلب اتعمل ورجع رقم" "GP" "$(echo $CODE | cut -c1-2)"
+ck "صفحة تأكيد الطلب" 200 "$(code -b $CJ "$BASE/order/$CODE")"
+curl -s -b $CJ "$BASE/order/$CODE" -o /tmp/s5.html
+has "الإجمالي صح (4850 - 10% والتوصيل مجاني)" "4,365" /tmp/s5.html
+has "التوصيل مجاني فوق 1500" "0 ج.م" /tmp/s5.html
+has "الدفع عند الاستلام" "عند الاستلام" /tmp/s5.html
+ck "السلة فضيت بعد الطلب" 200 "$(code -b $CJ $BASE/cart)"
+grep -q "مفيش" /tmp/s5.html && true
+curl -s -b $CJ "$BASE/cart" -o /tmp/s6.html; has "السلة فاضية" "السلة فاضية" /tmp/s6.html
+ck "الطلب في الداتابيز" 1 "$(q 'select count(*) from orders')"
+ck "المخزون نقص" 19 "$(q 'select stock from products where id=1')"
+ck "الكوبون اتستخدم" 1 "$(q 'select uses from coupons where code="WELCOME10"')"
+ck "صفحة طلب مش في السيشن متمنع" 302 "$(code "$BASE/order/$CODE")"
+
+echo "== 4. تتبع الطلب =="
+T=$(tok $CJ /track)
+curl -s -b $CJ -c $CJ -X POST -d "_csrf=$T&code=$CODE&phone=01025293240" $BASE/track -o /tmp/s7.html
+has "التتبع بالرقم الصح" "قيد المراجعة" /tmp/s7.html
+curl -s -b $CJ -c $CJ -X POST -d "_csrf=$T&code=$CODE&phone=01000000000" $BASE/track -o /tmp/s8.html
+has "التتبع برقم غلط مرفوض" "مفيش طلب" /tmp/s8.html
+
+echo "== 5. لوحة التحكم =="
+ck "الدخول بدون تسجيل" 302 "$(code $BASE/admin)"
+T=$(tok $AJ /admin/login)
+ck "كلمة سر غلط" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&username=admin&password=wrongpass" $BASE/admin/login)"
+curl -s -b $AJ -c $AJ "$BASE/admin/login" -o /tmp/s9.html; has "رسالة خطأ الدخول" "مش صح" /tmp/s9.html
+T=$(tok $AJ /admin/login)
+ck "دخول صح" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&username=admin&password=GoldenPets@2026" $BASE/admin/login)"
+ck "لوحة التحكم" 200 "$(code -b $AJ $BASE/admin)"
+curl -s -b $AJ "$BASE/admin" -o /tmp/s10.html; has "إحصائيات" "مبيعات الشهر" /tmp/s10.html
+ck "قائمة الطلبات" 200 "$(code -b $AJ $BASE/admin/orders)"
+curl -s -b $AJ "$BASE/admin/orders" -o /tmp/s11.html; has "الطلب في القائمة" "$CODE" /tmp/s11.html
+OID=$(q "select id from orders where code='$CODE'")
+ck "تفاصيل الطلب" 200 "$(code -b $AJ $BASE/admin/orders/$OID)"
+T=$(tok $AJ "/admin/orders/$OID")
+ck "تغيير الحالة" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&status=confirmed&note=اتكلمنا مع العميل" $BASE/admin/orders/$OID/status)"
+ck "الحالة اتحدثت" "confirmed" "$(q "select status from orders where id=$OID")"
+ck "سجل الحالة" 2 "$(q "select count(*) from order_history where order_id=$OID")"
+ck "فاتورة" 200 "$(code -b $AJ $BASE/admin/orders/$OID/invoice)"
+ck "العملاء" 200 "$(code -b $AJ $BASE/admin/customers)"
+curl -s -b $AJ "$BASE/admin/customers" -o /tmp/s12.html; has "العميل ظاهر" "توقة عصام" /tmp/s12.html
+
+echo "== 6. المنتجات (CRUD) =="
+T=$(tok $AJ /admin/products/new)
+curl -s -b $AJ -c $AJ -X POST -F "_csrf=$T" -F "id=0" -F "name=منتج اختبار" -F "category_id=1" -F "price=99.5" -F "stock=7" -F "slug=test-item" -F "short_desc=منتج للتجربة" -F "description=وصف تجريبي" -F "v_label[]=صغير" -F "v_price[]=99.5" -F "v_stock[]=4" -F "v_label[]=كبير" -F "v_price[]=150" -F "v_stock[]=3" -F "active=on" -o /tmp/p1.html $BASE/admin/products/save
+ck "إضافة منتج" 1 "$(q "select count(*) from products where slug='test-item'")"
+PID=$(q "select id from products where slug='test-item'")
+ck "المتغيرات اتحفظت" 2 "$(q "select count(*) from product_variants where product_id=$PID")"
+ck "المنتج ظاهر في المتجر" 200 "$(code $BASE/product/test-item)"
+T=$(tok $AJ "/admin/products/$PID/edit")
+ck "تعديل منتج" 302 "$(code -b $AJ -c $AJ -X POST -F "_csrf=$T" -F "id=$PID" -F "name=منتج اختبار معدل" -F "category_id=1" -F "price=120" -F "stock=9" -F "slug=test-item" -F "active=on" $BASE/admin/products/save)"
+ck "الاسم اتعدل" "منتج اختبار معدل" "$(q "select name from products where id=$PID")"
+# رفع صورة: ملف مش صورة لازم يترفض
+echo "<?php echo 1;" > /tmp/evil.php
+T=$(tok $AJ "/admin/products/$PID/edit")
+curl -s -b $AJ -c $AJ -X POST -F "_csrf=$T" -F "id=$PID" -F "name=منتج اختبار معدل" -F "category_id=1" -F "price=120" -F "stock=9" -F "slug=test-item" -F "image=@/tmp/evil.php;type=image/jpeg" $BASE/admin/products/save -o /dev/null
+ck "رفض رفع ملف PHP" 0 "$(ls public/assets/img/uploads 2>/dev/null | grep -c '\.php$')"
+T=$(tok $AJ "/admin/products/$PID/edit")
+ck "حذف منتج (إخفاء)" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T" $BASE/admin/products/$PID/delete)"
+ck "المنتج اتخفي" 0 "$(q "select active from products where id=$PID")"
+ck "المنتج المخفي مش في المتجر" 404 "$(code $BASE/product/test-item)"
+
+echo "== 7. الأقسام والكوبونات والإعدادات =="
+T=$(tok $AJ /admin/categories)
+ck "إضافة قسم" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&name=زواحف&slug=reptiles&icon=icon-paw&tagline=تجربة&sort=9&active=on" $BASE/admin/categories/save)"
+ck "القسم اتضاف" 1 "$(q "select count(*) from categories where slug='reptiles'")"
+CID=$(q "select id from categories where slug='reptiles'")
+T=$(tok $AJ /admin/categories)
+ck "حذف قسم فاضي" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T" $BASE/admin/categories/$CID/delete)"
+ck "القسم اتشال" 0 "$(q "select count(*) from categories where id=$CID")"
+T=$(tok $AJ /admin/coupons)
+ck "إضافة كوبون" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&code=SAVE50&type=fixed&value=50&min_total=200&max_uses=5&active=on" $BASE/admin/coupons/save)"
+ck "الكوبون اتضاف" 1 "$(q "select count(*) from coupons where code='SAVE50'")"
+T=$(tok $AJ /admin/settings)
+ck "حفظ الإعدادات" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&shop_name=جولدن بيتس&shop_name_en=Golden Pets&tagline=كل حاجة لصاحبك اللي فرو&phone=01025293240&whatsapp=201025293240&address=البر الشرقي أمام بازار الجمهورية شبين الكوم&hours=من 10 ص لـ 11 م&announce=توصيل ودفع عند الاستلام&free_delivery_over=1500&cod_note=الدفع كاش عند الاستلام&facebook=" $BASE/admin/settings)"
+curl -s $BASE/ -o /tmp/s13.html; has "الإعدادات ظاهرة في الموقع" "البر الشرقي" /tmp/s13.html
+
+echo "== 8. الأمان =="
+ck "POST بدون CSRF مرفوض" 419 "$(code -X POST -d "product_id=1&qty=1" $BASE/cart/add)"
+ck "تسجيل الخروج مطلوب توكن" 419 "$(code -X POST $BASE/admin/logout)"
+T=$(tok $CJ /contact)
+curl -s -b $CJ -c $CJ -X POST -d "_csrf=$T&name=<script>alert(1)</script>&phone=01025293240&message=<img src=x onerror=alert(1)>" $BASE/contact -o /dev/null
+curl -s $BASE/contact -o /tmp/s14.html
+not "XSS مش بينفذ" "<script>alert(1)</script>" /tmp/s14.html
+curl -s "$BASE/shop?q=%27%20OR%201%3D1--" -o /tmp/s15.html
+ck "SQL Injection مش بيكسر" 200 "$(code "$BASE/shop?q=%27%20OR%201%3D1--")"
+not "مفيش تسريب أخطاء SQL" "SQLSTATE" /tmp/s15.html
+ck "الملفات الحساسة مش مكشوفة" 404 "$(code $BASE/../config/config.php)"
+ck "ملف الداتابيز مش مكشوف" 404 "$(code $BASE/assets/../storage/goldenpets.sqlite)"
+ck "ملف uploads مش فيه php" 0 "$(ls public/assets/img/uploads 2>/dev/null | grep -c '\.php$')"
+ck "صفحة طلب مش معروف بترجع 404" 404 "$(code "$BASE/order/GP-000000-XXXX")"
+
+echo
+echo "== النتيجة: $PASS ناجح / $FAIL فاشل =="
+[ "$FAIL" -eq 0 ]

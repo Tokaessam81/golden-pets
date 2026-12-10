@@ -1,0 +1,296 @@
+<?php
+declare(strict_types=1);
+
+function db_categories(bool $onlyActive = true): array
+{
+    $sql = 'SELECT * FROM categories' . ($onlyActive ? ' WHERE active = 1' : '') . ' ORDER BY sort, id';
+    return Database::pdo()->query($sql)->fetchAll();
+}
+
+function db_category(string $slug): ?array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM categories WHERE slug = ? AND active = 1');
+    $st->execute([$slug]);
+    return $st->fetch() ?: null;
+}
+
+/**
+ * بحث وفلترة المنتجات.
+ * $f: cat, q, sort, page, per, featured, in_stock
+ */
+function db_products(array $f = []): array
+{
+    $pdo = Database::pdo();
+    $where = ['p.active = 1'];
+    $args = [];
+    if (!empty($f['cat'])) {
+        $where[] = 'c.slug = ?';
+        $args[] = $f['cat'];
+    }
+    if (!empty($f['q'])) {
+        $words = preg_split('/\s+/u', trim((string)$f['q'])) ?: [];
+        foreach (array_slice($words, 0, 4) as $w) {
+            if ($w === '') {
+                continue;
+            }
+            $where[] = '(p.name LIKE ? OR p.short_desc LIKE ? OR p.description LIKE ? OR p.sku LIKE ?)';
+            $like = '%' . $w . '%';
+            array_push($args, $like, $like, $like, $like);
+        }
+    }
+    if (!empty($f['featured'])) {
+        $where[] = 'p.featured = 1';
+    }
+    if (!empty($f['in_stock'])) {
+        $where[] = 'p.stock > 0';
+    }
+    $sqlWhere = implode(' AND ', $where);
+    $order = match ($f['sort'] ?? 'featured') {
+        'price_asc'  => 'p.price ASC',
+        'price_desc' => 'p.price DESC',
+        'newest'     => 'p.id DESC',
+        'rating'     => 'p.rating DESC, p.reviews_count DESC',
+        'name'       => 'p.name ASC',
+        default      => 'p.featured DESC, p.id ASC',
+    };
+    $per = max(1, min(48, (int)($f['per'] ?? 12)));
+    $page = max(1, (int)($f['page'] ?? 1));
+    $offset = ($page - 1) * $per;
+
+    $countSql = "SELECT COUNT(*) FROM products p JOIN categories c ON c.id = p.category_id WHERE $sqlWhere";
+    $st = $pdo->prepare($countSql);
+    $st->execute($args);
+    $total = (int)$st->fetchColumn();
+
+    $sql = "SELECT p.*, c.name AS category_name, c.slug AS category_slug
+            FROM products p JOIN categories c ON c.id = p.category_id
+            WHERE $sqlWhere ORDER BY $order LIMIT $per OFFSET $offset";
+    $st = $pdo->prepare($sql);
+    $st->execute($args);
+    return ['items' => $st->fetchAll(), 'total' => $total, 'page' => $page, 'per' => $per, 'pages' => max(1, (int)ceil($total / $per))];
+}
+
+function db_product(string $slug): ?array
+{
+    $st = Database::pdo()->prepare('SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p JOIN categories c ON c.id = p.category_id WHERE p.slug = ? AND p.active = 1');
+    $st->execute([$slug]);
+    return $st->fetch() ?: null;
+}
+
+function db_product_by_id(int $id): ?array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM products WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+}
+
+function db_variants(int $productId): array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort, id');
+    $st->execute([$productId]);
+    return $st->fetchAll();
+}
+
+function db_related(int $categoryId, int $excludeId, int $limit = 4): array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM products WHERE category_id = ? AND id <> ? AND active = 1 ORDER BY featured DESC, id LIMIT ' . (int)$limit);
+    $st->execute([$categoryId, $excludeId]);
+    return $st->fetchAll();
+}
+
+function db_coupon(string $code): ?array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM coupons WHERE code = ? AND active = 1');
+    $st->execute([strtoupper(trim($code))]);
+    $c = $st->fetch();
+    if (!$c) {
+        return null;
+    }
+    if ($c['expires_at'] && $c['expires_at'] < date('Y-m-d H:i:s')) {
+        return null;
+    }
+    if ((int)$c['max_uses'] > 0 && (int)$c['uses'] >= (int)$c['max_uses']) {
+        return null;
+    }
+    return $c;
+}
+
+/**
+ * إنشاء الطلب: بيحسب الإجماليات بنفسه من الداتابيز (مش من الفورم)،
+ * بينقص المخزون، وبيسجل الحالة الأولى.
+ */
+function db_create_order(array $in, array $items): array
+{
+    $pdo = Database::pdo();
+    $pdo->beginTransaction();
+    try {
+        $subtotal = 0.0;
+        $rows = [];
+        foreach ($items as $it) {
+            $price = (float)$it['price'];
+            $qty = (int)$it['qty'];
+            $line = round($price * $qty, 2);
+            $subtotal += $line;
+            $rows[] = $it + ['line_total' => $line];
+        }
+        $subtotal = round($subtotal, 2);
+        $delivery = delivery_fee_for($in['governorate'], $subtotal);
+        $coupon = null;
+        $discount = 0.0;
+        $code = strtoupper(trim((string)($in['coupon_code'] ?? '')));
+        if ($code !== '') {
+            $coupon = db_coupon($code);
+            if ($coupon && $subtotal >= (float)$coupon['min_total']) {
+                $discount = $coupon['type'] === 'percent'
+                    ? round($subtotal * ((float)$coupon['value'] / 100), 2)
+                    : min((float)$coupon['value'], $subtotal);
+                $code = $coupon['code'];
+            } else {
+                $coupon = null;
+                $code = '';
+            }
+        }
+        $total = max(0, round($subtotal + $delivery - $discount, 2));
+        $now = date('Y-m-d H:i:s');
+        $orderCode = order_code();
+
+        $ins = $pdo->prepare('INSERT INTO orders (code, customer_name, phone, phone_alt, governorate, city, address, notes, subtotal, delivery_fee, discount, total, coupon_code, payment_method, status, ip, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $ins->execute([
+            $orderCode, $in['customer_name'], $in['phone'], $in['phone_alt'] ?? '', $in['governorate'], $in['city'],
+            $in['address'], $in['notes'] ?? '', $subtotal, $delivery, $discount, $total, $code, 'cod', 'pending', client_ip(), $now, $now,
+        ]);
+        $orderId = (int)$pdo->lastInsertId();
+
+        $iins = $pdo->prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, variant_label, price, qty, line_total, image) VALUES (?,?,?,?,?,?,?,?,?)');
+        $stock = $pdo->prepare('UPDATE products SET stock = CASE WHEN stock >= ? THEN stock - ? ELSE 0 END WHERE id = ?');
+        $vstock = $pdo->prepare('UPDATE product_variants SET stock = CASE WHEN stock >= ? THEN stock - ? ELSE 0 END WHERE id = ?');
+        foreach ($rows as $r) {
+            $iins->execute([$orderId, $r['id'], $r['variant_id'] ?? null, $r['name'], $r['variant'] ?? '', $r['price'], $r['qty'], $r['line_total'], $r['image'] ?? '']);
+            $stock->execute([$r['qty'], $r['qty'], $r['id']]);
+            if (!empty($r['variant_id'])) {
+                $vstock->execute([$r['qty'], $r['qty'], $r['variant_id']]);
+            }
+        }
+        if ($coupon) {
+            $pdo->prepare('UPDATE coupons SET uses = uses + 1 WHERE id = ?')->execute([$coupon['id']]);
+        }
+        $pdo->prepare('INSERT INTO order_history (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$orderId, 'pending', 'تم استلام الطلب', $now]);
+
+        $pdo->commit();
+        return ['id' => $orderId, 'code' => $orderCode, 'subtotal' => $subtotal, 'delivery' => $delivery, 'discount' => $discount, 'total' => $total];
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+function db_order_by_code(string $code): ?array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM orders WHERE code = ?');
+    $st->execute([trim($code)]);
+    return $st->fetch() ?: null;
+}
+
+function db_order(int $id): ?array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM orders WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+}
+
+function db_order_items(int $orderId): array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id');
+    $st->execute([$orderId]);
+    return $st->fetchAll();
+}
+
+function db_order_history(int $orderId): array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM order_history WHERE order_id = ? ORDER BY id');
+    $st->execute([$orderId]);
+    return $st->fetchAll();
+}
+
+function db_orders(array $f = []): array
+{
+    $pdo = Database::pdo();
+    $where = ['1=1'];
+    $args = [];
+    if (!empty($f['status']) && isset(statuses()[$f['status']])) {
+        $where[] = 'status = ?';
+        $args[] = $f['status'];
+    }
+    if (!empty($f['q'])) {
+        $where[] = '(code LIKE ? OR phone LIKE ? OR customer_name LIKE ?)';
+        $like = '%' . trim((string)$f['q']) . '%';
+        array_push($args, $like, $like, $like);
+    }
+    $sqlWhere = implode(' AND ', $where);
+    $per = max(1, min(100, (int)($f['per'] ?? 20)));
+    $page = max(1, (int)($f['page'] ?? 1));
+    $offset = ($page - 1) * $per;
+    $st = $pdo->prepare("SELECT COUNT(*) FROM orders WHERE $sqlWhere");
+    $st->execute($args);
+    $total = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT * FROM orders WHERE $sqlWhere ORDER BY id DESC LIMIT $per OFFSET $offset");
+    $st->execute($args);
+    return ['items' => $st->fetchAll(), 'total' => $total, 'page' => $page, 'per' => $per, 'pages' => max(1, (int)ceil($total / $per))];
+}
+
+function db_set_status(int $orderId, string $status, string $note = ''): void
+{
+    if (!isset(statuses()[$status])) {
+        return;
+    }
+    $pdo = Database::pdo();
+    $pdo->prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?')
+        ->execute([$status, date('Y-m-d H:i:s'), $orderId]);
+    $pdo->prepare('INSERT INTO order_history (order_id, status, note, created_at) VALUES (?,?,?,?)')
+        ->execute([$orderId, $status, mb_substr($note, 0, 200), date('Y-m-d H:i:s')]);
+}
+
+function db_stats(): array
+{
+    $pdo = Database::pdo();
+    $today = date('Y-m-d');
+    $month = date('Y-m');
+    $one = fn(string $sql) => (float)$pdo->query($sql)->fetchColumn();
+    $count = fn(string $sql) => (int)$pdo->query($sql)->fetchColumn();
+    return [
+        'orders_total'     => $count('SELECT COUNT(*) FROM orders'),
+        'orders_today'     => $count("SELECT COUNT(*) FROM orders WHERE created_at LIKE '$today%'"),
+        'orders_pending'   => $count("SELECT COUNT(*) FROM orders WHERE status = 'pending'"),
+        'revenue_month'    => $one("SELECT COALESCE(SUM(total),0) FROM orders WHERE status IN ('confirmed','shipped','delivered') AND created_at LIKE '$month%'"),
+        'revenue_total'    => $one("SELECT COALESCE(SUM(total),0) FROM orders WHERE status = 'delivered'"),
+        'avg_order'        => $one("SELECT COALESCE(AVG(total),0) FROM orders WHERE status <> 'cancelled'"),
+        'products'         => $count('SELECT COUNT(*) FROM products WHERE active = 1'),
+        'low_stock'        => $count('SELECT COUNT(*) FROM products WHERE stock <= 5 AND active = 1'),
+        'customers'        => $count('SELECT COUNT(DISTINCT phone) FROM orders'),
+    ];
+}
+
+function db_top_products(int $limit = 5): array
+{
+    $sql = 'SELECT oi.name, SUM(oi.qty) AS sold, SUM(oi.line_total) AS revenue
+            FROM order_items oi JOIN orders o ON o.id = oi.order_id
+            WHERE o.status <> ? GROUP BY oi.name ORDER BY sold DESC LIMIT ' . (int)$limit;
+    $st = Database::pdo()->prepare($sql);
+    $st->execute(['cancelled']);
+    return $st->fetchAll();
+}
+
+function db_customers(int $limit = 100): array
+{
+    $sql = 'SELECT customer_name, phone, COUNT(*) AS orders, SUM(total) AS spent, MAX(created_at) AS last_order
+            FROM orders GROUP BY phone ORDER BY last_order DESC LIMIT ' . (int)$limit;
+    return Database::pdo()->query($sql)->fetchAll();
+}
+
+function db_contact_save(string $name, string $phone, string $message): void
+{
+    Database::pdo()->prepare('INSERT INTO contact_messages (name, phone, message, created_at) VALUES (?,?,?,?)')
+        ->execute([$name, $phone, mb_substr($message, 0, 2000), date('Y-m-d H:i:s')]);
+}

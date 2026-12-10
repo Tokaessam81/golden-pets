@@ -1,0 +1,315 @@
+<?php
+declare(strict_types=1);
+
+final class Database
+{
+    private static ?PDO $pdo = null;
+
+    public static function pdo(): PDO
+    {
+        if (self::$pdo instanceof PDO) {
+            return self::$pdo;
+        }
+        $cfg = app_config('db');
+        $options = [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES   => false,
+        ];
+        if ($cfg['driver'] === 'mysql') {
+            $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $cfg['host'], $cfg['port'], $cfg['name'], $cfg['charset']);
+            self::$pdo = new PDO($dsn, $cfg['user'], $cfg['pass'], $options);
+        } else {
+            $dir = dirname($cfg['sqlite_path']);
+            if (!is_dir($dir)) {
+                mkdir($dir, 0775, true);
+            }
+            self::$pdo = new PDO('sqlite:' . $cfg['sqlite_path'], null, null, $options);
+            self::$pdo->exec('PRAGMA journal_mode = WAL');
+            self::$pdo->exec('PRAGMA foreign_keys = ON');
+            self::$pdo->exec('PRAGMA busy_timeout = 5000');
+        }
+        return self::$pdo;
+    }
+
+    /** ينشئ الجداول لو مش موجودة، ويزرع البيانات أول مرة بس. */
+    public static function migrate(): void
+    {
+        $pdo = self::pdo();
+        try {
+            $pdo->query('SELECT 1 FROM settings LIMIT 1');
+            self::upgradeProductImages();
+            return; // متسطبّع خلاص
+        } catch (Throwable $e) {
+            // لسه ما تسطبّعش
+        }
+        $mysql = app_config('db')['driver'] === 'mysql';
+        $pk    = $mysql ? 'INT AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+
+        $tables = [
+            "CREATE TABLE IF NOT EXISTS settings (
+                skey VARCHAR(64) NOT NULL PRIMARY KEY,
+                svalue TEXT
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS admin_users (
+                id $pk,
+                username VARCHAR(60) NOT NULL UNIQUE,
+                password_hash VARCHAR(255) NOT NULL,
+                display_name VARCHAR(120) NOT NULL,
+                last_login_at VARCHAR(19) NULL,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS login_attempts (
+                id $pk,
+                ip VARCHAR(64) NOT NULL,
+                username VARCHAR(60) NOT NULL,
+                success INT NOT NULL DEFAULT 0,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS categories (
+                id $pk,
+                slug VARCHAR(80) NOT NULL UNIQUE,
+                name VARCHAR(120) NOT NULL,
+                icon VARCHAR(40) NOT NULL DEFAULT '',
+                tagline VARCHAR(160) NOT NULL DEFAULT '',
+                sort INT NOT NULL DEFAULT 0,
+                active INT NOT NULL DEFAULT 1
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS products (
+                id $pk,
+                slug VARCHAR(120) NOT NULL UNIQUE,
+                name VARCHAR(200) NOT NULL,
+                category_id INT NOT NULL,
+                price DECIMAL(10,2) NOT NULL,
+                old_price DECIMAL(10,2) NULL,
+                stock INT NOT NULL DEFAULT 0,
+                sku VARCHAR(60) NOT NULL DEFAULT '',
+                short_desc VARCHAR(400) NOT NULL DEFAULT '',
+                description TEXT,
+                image VARCHAR(200) NOT NULL DEFAULT '',
+                badge VARCHAR(60) NOT NULL DEFAULT '',
+                featured INT NOT NULL DEFAULT 0,
+                rating DECIMAL(2,1) NOT NULL DEFAULT 5.0,
+                reviews_count INT NOT NULL DEFAULT 0,
+                active INT NOT NULL DEFAULT 1,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS product_variants (
+                id $pk,
+                product_id INT NOT NULL,
+                label VARCHAR(80) NOT NULL,
+                price DECIMAL(10,2) NOT NULL,
+                stock INT NOT NULL DEFAULT 0,
+                sort INT NOT NULL DEFAULT 0
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS coupons (
+                id $pk,
+                code VARCHAR(40) NOT NULL UNIQUE,
+                type VARCHAR(10) NOT NULL DEFAULT 'percent',
+                value DECIMAL(10,2) NOT NULL,
+                min_total DECIMAL(10,2) NOT NULL DEFAULT 0,
+                max_uses INT NOT NULL DEFAULT 0,
+                uses INT NOT NULL DEFAULT 0,
+                active INT NOT NULL DEFAULT 1,
+                expires_at VARCHAR(19) NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS orders (
+                id $pk,
+                code VARCHAR(20) NOT NULL UNIQUE,
+                customer_name VARCHAR(120) NOT NULL,
+                phone VARCHAR(20) NOT NULL,
+                phone_alt VARCHAR(20) NOT NULL DEFAULT '',
+                governorate VARCHAR(60) NOT NULL,
+                city VARCHAR(80) NOT NULL,
+                address VARCHAR(300) NOT NULL,
+                notes VARCHAR(500) NOT NULL DEFAULT '',
+                subtotal DECIMAL(10,2) NOT NULL,
+                delivery_fee DECIMAL(10,2) NOT NULL,
+                discount DECIMAL(10,2) NOT NULL DEFAULT 0,
+                total DECIMAL(10,2) NOT NULL,
+                coupon_code VARCHAR(40) NOT NULL DEFAULT '',
+                payment_method VARCHAR(20) NOT NULL DEFAULT 'cod',
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                ip VARCHAR(64) NOT NULL DEFAULT '',
+                created_at VARCHAR(19) NOT NULL,
+                updated_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS order_items (
+                id $pk,
+                order_id INT NOT NULL,
+                product_id INT NULL,
+                variant_id INT NULL,
+                name VARCHAR(200) NOT NULL,
+                variant_label VARCHAR(80) NOT NULL DEFAULT '',
+                price DECIMAL(10,2) NOT NULL,
+                qty INT NOT NULL,
+                line_total DECIMAL(10,2) NOT NULL,
+                image VARCHAR(200) NOT NULL DEFAULT ''
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS order_history (
+                id $pk,
+                order_id INT NOT NULL,
+                status VARCHAR(20) NOT NULL,
+                note VARCHAR(200) NOT NULL DEFAULT '',
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS contact_messages (
+                id $pk,
+                name VARCHAR(120) NOT NULL,
+                phone VARCHAR(20) NOT NULL,
+                message TEXT NOT NULL,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+        ];
+        foreach ($tables as $sql) {
+            $pdo->exec($sql);
+        }
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_products_cat ON products (category_id)');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at)');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_items_order ON order_items (order_id)');
+
+        self::seed($pdo);
+    }
+
+    private static function seed(PDO $pdo): void
+    {
+        $now = date('Y-m-d H:i:s');
+
+        $cfg = app_config('admin');
+        $st = $pdo->prepare('SELECT COUNT(*) FROM admin_users');
+        if ((int)$st->fetchColumn() === 0) {
+            $ins = $pdo->prepare('INSERT INTO admin_users (username, password_hash, display_name, created_at) VALUES (?,?,?,?)');
+            $ins->execute([$cfg['username'], password_hash($cfg['password'], PASSWORD_DEFAULT), $cfg['name'], $now]);
+        }
+
+        $defaults = [
+            'shop_name'        => 'جولدن بيتس',
+            'shop_name_en'     => 'Golden Pets',
+            'tagline'          => 'كل حاجة بتاعتك وبتاعة صحابك اللي فروهم',
+            'phone'            => '01025293240',
+            'whatsapp'         => '201025293240',
+            'address'          => 'البر الشرقي - أمام بازار الجمهورية، شبين الكوم، المنوفية',
+            'hours'            => 'كل يوم من 10 ص إلى 11 م - الجمعة من 2 م',
+            'announce'         => 'توصيل لحد باب البيت في شبين الكوم والمنوفية • الدفع كاش عند الاستلام',
+            'free_delivery_over'=> '1500',
+            'cod_note'         => 'الدفع كاش عند الاستلام بس. بتستلم وتتأكد من طلبك قبل ما تدفع.',
+            'instagram'        => '',
+            'facebook'         => 'https://www.facebook.com/people/Golden-Pets/100085503206651/',
+        ];
+        $ins = $pdo->prepare('INSERT INTO settings (skey, svalue) VALUES (?,?)');
+        foreach ($defaults as $k => $v) {
+            $chk = $pdo->prepare('SELECT COUNT(*) FROM settings WHERE skey = ?');
+            $chk->execute([$k]);
+            if ((int)$chk->fetchColumn() === 0) {
+                $ins->execute([$k, $v]);
+            }
+        }
+
+        $cats = [
+            ['dogs',   'كلاب',   'icon-dog',    'أكل، ألعاب، ومستلزمات'],
+            ['cats',   'قطط',    'icon-cat',    'دراي، رطب، ورمل'],
+            ['birds',  'طيور',   'icon-bird',   'أقفاص وحبوب'],
+            ['fish',   'أسماك',  'icon-fish',   'أحواض وأكل'],
+            ['small',  'قوارض',  'icon-rodent', 'هامستر وأرانب'],
+        ];
+        $catIds = [];
+        $cins = $pdo->prepare('INSERT INTO categories (slug, name, icon, tagline, sort, active) VALUES (?,?,?,?,?,1)');
+        $cchk = $pdo->prepare('SELECT id FROM categories WHERE slug = ?');
+        foreach ($cats as $i => $c) {
+            $cchk->execute([$c[0]]);
+            $id = $cchk->fetchColumn();
+            if (!$id) {
+                $cins->execute([$c[0], $c[1], $c[2], $c[3], $i]);
+                $id = (int)$pdo->lastInsertId();
+            }
+            $catIds[$c[0]] = (int)$id;
+        }
+
+        $pchk = $pdo->prepare('SELECT COUNT(*) FROM products');
+        if ((int)$pchk->fetchColumn() > 0) {
+            return;
+        }
+
+        $products = [
+            ['royal-canin-maxi', 'رويال كانين ماكسي أدلت', 'dogs', 4850, null, 20, 'GP-RC-MAX', 'دراي فود لكلاب الكبيرة، غني بالبروتين ومقوي للمفاصل.', 'تركيبة مخصوصة للكلاب الكبيرة فوق ٢٦ كجم. البروتين العالي بيحافظ على العضلات، والمكملات بتدعم المفاصل والقلب. الكيس محكم الغلق بيحافظ على نكهة الأكل لحد آخر يوم.', 'royal-canin-maxi.jpg', 'الأكثر مبيعًا', 1, 4.9, 128, [['4 كجم', 1650, 9], ['15 كجم', 4850, 6]]],
+            ['pedigree-beef', 'بيديجري لحم بقري', 'dogs', 620, 700, 40, 'GP-PED-BF', 'دراي فود بنكهة اللحمة لكلاب البيت.', 'خلطة كاملة ومتوازنة بفيتامينات ومعادن لكل الكلاب البالغة. قطع صغيرة سهلة المضغ، وبتناسب الكلاب اللي بتاكل بسرعة.', 'pedigree-beef.jpg', 'خصم', 1, 4.6, 64, [['1.5 كجم', 340, 25], ['3 كجم', 620, 15]]],
+            ['dog-collar-leash', 'طوق وسلسلة لكلاب المشي', 'dogs', 285, null, 30, 'GP-CLR-01', 'طوق مبطن وسلسلة قصيرة للتمشية اليومية.', 'خامة نايلون متينة والقطعة المعدنية مقاومة للصدأ. الطوق مبطن من الداخل عشان ما يجرحش رقبة الكلب في المشي الطويل.', 'dog-collar-leash.jpg', '', 0, 4.7, 41, [['صغير', 285, 12], ['متوسط', 310, 10], ['كبير', 340, 8]]],
+            ['dog-harness', 'حزام مشي مريح H-Harness', 'dogs', 340, 400, 18, 'GP-HRN-02', 'بيوزع الشد على الجسم بدل الرقبة.', 'مخصوص للكلاب اللي بتشد في المشي. الحزام بيوزع الحمل على الصدر والكتف، وبيقلل ضغط الرقبة خصوصًا في الكلاب الصغيرة والكلاب اللي عندها مشاكل تنفس.', 'dog-harness.jpg', 'خصم', 1, 4.8, 73, [['متوسط', 340, 10], ['كبير', 390, 8]]],
+            ['dog-bed', 'سرير كلاب دائري مبطن', 'dogs', 780, null, 9, 'GP-BED-03', 'سرير دائري بإطار مرتفع للدفء والأمان.', 'الإطار المرتفع بيدي الكلب إحساس الأمان، والحشوة اللينة مريحة للمفاصل. الغطاء بينزع ويتغسل في الغسالة.', 'dog-bed.jpg', '', 0, 4.5, 29, [['متوسط', 780, 6], ['كبير', 980, 3]]],
+            ['dog-toy-ball', 'كورة ألعاب مضغ للكلاب', 'dogs', 95, null, 40, 'GP-BAL-04', 'كورة مطاطية متينة بتفرفش الكلب وبتنضف أسنانه.', 'مطاط طبيعي غير سام، بتستحمل المضغ المتوسط. النقوش البارزة بتساعد في تنضيف الأسنان وتقليل الجير.', 'dog-toy-ball.jpg', '', 0, 4.4, 52, []],
+            ['dog-shampoo', 'شامبو كلاب لطيف على الجلد', 'dogs', 190, null, 22, 'GP-SHM-05', 'شامبو ٥٠٠ مل بريحة هادية وpH متوازن.', 'بينضف الفرو من غير ما يشيل الزيوت الطبيعية. مناسب للحمام المتكرر، وبيقلل الحكة والرايحة.', 'dog-shampoo.jpg', '', 0, 4.6, 37, []],
+            ['dog-treats', 'مكافآت مضغ للكلاب', 'dogs', 145, null, 35, 'GP-TRT-06', 'عظام مضغ بتساعد في تنضيف الأسنان.', 'مكافأة مناسبة للتدريب أو بين الوجبات. الخامة بتستحمل المضغ وبتنضف الأسنان في نفس الوقت.', 'dog-treats.jpg', '', 0, 4.3, 45, []],
+            ['whiskas-dry', 'ويسكاس دراي للقطط البالغة', 'cats', 310, null, 25, 'GP-WHK-01', 'دراي فود بنكهة اللحمة والدجاج ١.٤ كجم.', 'تركيبة متوازنة للقطط البالغة فوق سنة. الحبيبات صغيرة ومقرمشة، فيها أوميجا ٣ و٦ لفرو لامع وصحة الجلد.', 'whiskas-dry.jpg', 'الأكثر مبيعًا', 1, 4.7, 96, []],
+            ['sheba-pouch', 'شيبا باوتش تونة للقطط', 'cats', 55, null, 60, 'GP-SHB-02', 'أكل رطب جاهز، القطة هتخلصه في دقيقة.', 'قطع تونة طرية في صلصة خفيفة، بتشجع القطط اللي بتاكل قليل أو بتدور على نكهة. مناسبة كوجبة أساسية أو إضافة على الدراي.', 'sheba-pouch.jpg', '', 1, 4.8, 88, [['كيس', 55, 40], ['٤ أكياس', 199, 20]]],
+            ['cat-litter', 'رمل قطط بنتونايت', 'cats', 320, 380, 30, 'GP-LTR-03', 'رمل متكتل بيشيل الريحة بسرعة.', 'بنتونايت طبيعي بيتكتل في ثواني وبيحبس الريحة. قليل الغبار عشان ما يضايقش القطة أو بيتك.', 'cat-litter.jpg', 'خصم', 1, 4.5, 61, [['5 لتر', 180, 20], ['10 لتر', 320, 10]]],
+            ['cat-tree', 'بيت قط ومخربش خشب', 'cats', 1250, null, 5, 'GP-TRE-04', 'بيت ومخربش ومساحة لعب في حاجة واحدة.', 'خشب MDF مغطى بموكيت ناعم. فيه بيت مغلق للراحة، ومخربش طويل بيحمي أثاثك من مخالب القطة.', 'cat-tree.jpg', 'جديد', 1, 4.9, 34, []],
+            ['cat-toy', 'لعبة ريش للقطط', 'cats', 110, null, 40, 'GP-TOY-05', 'عصاية بريش بتفرفش القطة وتحركها.', 'الريش الطبيعي بيرفع غريزة الصيد عند القطة. اللعب اليومي بيقلل التوتر ويمنع تخريب الأثاث.', 'cat-toy.jpg', '', 0, 4.6, 58, []],
+            ['cat-carrier', 'شنطة سفر للقطط والكلاب الصغيرة', 'cats', 690, 780, 8, 'GP-CAR-06', 'شنطة بتهوية كويسة وقاعدة ثابتة.', 'مناسبة للدكتور وللسفر. شبك تهوية من ثلاث جهات، وقاعدة صلبة بتخلي الحيوان ثابت وحاسس بالأمان.', 'cat-carrier.jpg', 'خصم', 0, 4.7, 26, []],
+            ['grooming-brush', 'فرشاة تمشيط وإزالة الشعر', 'cats', 165, null, 26, 'GP-BRS-07', 'بتشيل الشعر الميت قبل ما يتنثر في البيت.', 'شعيرات دقيقة بتنضف الفرو وتقلل الكرات الشعرية. مقبض مريح لليد، ومناسبة للقطط والكلاب.', 'grooming-brush.jpg', '', 0, 4.5, 42, []],
+            ['bird-cage', 'قفص طيور ٤٥ سم', 'birds', 950, null, 6, 'GP-CAGE-01', 'قفص بمساحة للحركة وفتحة واسعة للتنضيف.', 'معدن مقاوم للصدأ وقاعدة بتتجمع فيها المخلفات. بياخد عصفورين صغيرين أو ببغاء متوسط.', 'bird-cage.jpg', '', 0, 4.4, 19, []],
+            ['bird-seed', 'خلطة حبوب للطيور ١ كجم', 'birds', 120, null, 35, 'GP-SEED-02', 'خلطة حبوب متنوعة للطيور الصغيرة.', 'دخن وحبة البركة وحبوب تانية بنسبة متوازنة. بتدي الطير الطاقة اللي محتاجها في اليوم.', 'bird-seed.jpg', '', 0, 4.3, 31, []],
+            ['bird-swing', 'أرجوحة خشب للطيور', 'birds', 95, null, 25, 'GP-SWG-03', 'أرجوحة بتخلي الطير يتحرك ويلعب.', 'خشب طبيعي آمن على الطيور، بتتعلق في القفص وبتشجع الطير على الحركة واللعب.', 'bird-swing.jpg', '', 0, 4.2, 17, []],
+            ['aquarium-kit', 'حوض أسماك ٦٠ سم بفلتر وإضاءة', 'fish', 1450, 1650, 4, 'GP-AQK-01', 'حوض كامل جاهز للتشغيل من أول يوم.', 'زجاج سميك مع فلتر داخلي وإضاءة LED. بيشيل أسماك المياه العذبة، وسهل التنضيف.', 'aquarium-kit.jpg', 'خصم', 1, 4.6, 22, []],
+            ['fish-food', 'أكل أسماك ألوان ١٠٠ جم', 'fish', 85, null, 40, 'GP-FSF-02', 'رقائق بتطفو وبتنزل بالتدريج.', 'بتناسب أسماك الزينة الصغيرة. فيها مكونات بتقوي اللون وبتدعم المناعة، وكمية صغيرة بتكفي لأسابيع.', 'fish-food.jpg', '', 0, 4.4, 27, []],
+            ['hamster-cage', 'قفص هامستر مع أدوات', 'small', 720, null, 7, 'GP-HAM-01', 'قفص بمساحة للحركة وعجلة ودور للقفز.', 'مقاس مناسب لهامستر واحد أو اتنين. فيه عجلة جري وقاعدة ثابتة وسهل التنضيف.', 'hamster-cage.jpg', '', 0, 4.5, 15, []],
+            ['rabbit-food', 'أكل أرانب ٢ كجم', 'small', 190, null, 24, 'GP-RBT-02', 'بيليتس متوازنة للأرانب والقوارض.', 'ألياف عالية مهمة لهضم الأرانب، وفيتامينات بتدعم النمو والصحة العامة.', 'rabbit-food.jpg', '', 0, 4.3, 21, []],
+            ['water-fountain', 'مشربة أوتوماتيك ٢ لتر', 'cats', 430, null, 15, 'GP-WTR-08', 'مياه متجددة وفلتر بشيل الشعر.', 'المياه الجارية بتشجع القطة على الشرب، وده بيمنع مشاكل الكلى. الفلتر بيشيل الشعر والشوائب.', 'water-fountain.jpg', 'جديد', 0, 4.7, 38, []],
+            ['food-bowl', 'طبق ستانلس ستيل', 'dogs', 140, null, 32, 'GP-BWL-09', 'ستانلس ما بيصداش وسهل التنضيف.', 'قاعدة مانعة للانزلاق، وستانلس آمن على الأكل. بينضف في الغسالة أو بالإيد.', 'food-bowl.jpg', '', 0, 4.4, 33, []],
+            ['pet-vitamins', 'فيتامينات للقطط والكلاب', 'cats', 220, null, 20, 'GP-VIT-10', 'قطارة ٥٠ مل بتقوي المناعة والشهية.', 'مكمل سائل بفيتامينات B والزنك. بيساعد في الفترات اللي الحيوان بيقل فيها أكله أو بعد المرض.', 'pet-vitamins.jpg', '', 0, 4.6, 24, []],
+            ['litter-box', 'صندوق رمل مغلق', 'cats', 540, null, 11, 'GP-BOX-11', 'مغلق وبيحفظ الريحة ومريح للقطة.', 'غطاء بيقلل تناثر الرمل والريحة. سهل الفك والتنضيف، وفيه فلتر كربون.', 'litter-box.jpg', '', 0, 4.5, 30, []],
+        ];
+        $pins = $pdo->prepare('INSERT INTO products (slug, name, category_id, price, old_price, stock, sku, short_desc, description, image, badge, featured, rating, reviews_count, active, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)');
+        $vins = $pdo->prepare('INSERT INTO product_variants (product_id, label, price, stock, sort) VALUES (?,?,?,?,?)');
+        foreach ($products as $p) {
+            $pins->execute([
+                $p[0], $p[1], $catIds[$p[2]], $p[3], $p[4], $p[5], $p[6], $p[7], $p[8], $p[9], $p[10], $p[11], $p[12], $p[13], $now,
+            ]);
+            $pid = (int)$pdo->lastInsertId();
+            foreach (($p[14] ?? []) as $i => $v) {
+                $vins->execute([$pid, $v[0], $v[1], $v[2], $i]);
+            }
+        }
+
+        $cins2 = $pdo->prepare('INSERT INTO coupons (code, type, value, min_total, max_uses, uses, active) VALUES (?,?,?,?,?,0,1)');
+        foreach ([['WELCOME10', 'percent', 10, 0, 0], ['FIRST100', 'fixed', 100, 800, 0]] as $c) {
+            $chk = $pdo->prepare('SELECT COUNT(*) FROM coupons WHERE code = ?');
+            $chk->execute([$c[0]]);
+            if ((int)$chk->fetchColumn() === 0) {
+                $cins2->execute($c);
+            }
+        }
+    }
+
+    /** الصور بقت صور حقيقية بصيغة .jpg بدل الرسومات .svg — بنرقّي أي صف قديم أوتوماتيك. */
+    private static function upgradeProductImages(): void
+    {
+        try {
+            // المسار بيختلف بين التشغيل المحلي (public/) والاستضافة المسطحة (assets/ جنب app/)
+            $dir = null;
+            foreach ([dirname(__DIR__) . '/public/assets/img/products/', dirname(__DIR__) . '/assets/img/products/'] as $cand) {
+                if (is_dir($cand)) {
+                    $dir = $cand;
+                    break;
+                }
+            }
+            if ($dir === null) {
+                return;
+            }
+            $pdo  = self::pdo();
+            $rows = $pdo->query("SELECT id, image FROM products WHERE image LIKE '%.svg'")->fetchAll();
+            if (!$rows) {
+                return;
+            }
+            $upd = $pdo->prepare('UPDATE products SET image = ? WHERE id = ?');
+            foreach ($rows as $r) {
+                $jpg = preg_replace('/\.svg$/', '.jpg', (string)$r['image']);
+                if ($jpg !== $r['image'] && is_file($dir . $jpg)) {
+                    $upd->execute([$jpg, $r['id']]);
+                }
+            }
+        } catch (Throwable $e) {
+            // لو الترقية فشلت الموقع يكمل عادي
+        }
+    }
+}

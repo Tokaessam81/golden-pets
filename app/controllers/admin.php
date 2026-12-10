@@ -1,0 +1,459 @@
+<?php
+declare(strict_types=1);
+
+function admin_login_form(): void
+{
+    if (Auth::check()) {
+        redirect('/admin');
+    }
+    view('admin/login', ['title' => 'دخول الإدارة | ' . setting('shop_name')], 'admin_blank');
+}
+
+function admin_login_submit(): void
+{
+    csrf_check();
+    $username = trim((string)($_POST['username'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');
+    if ($username === '' || $password === '') {
+        flash('error', 'اكتب اسم المستخدم وكلمة السر.');
+        redirect('/admin/login');
+    }
+    if (Auth::tooManyAttempts()) {
+        flash('error', 'محاولات كتير غلط. استنى ربع ساعة وجرب تاني.');
+        redirect('/admin/login');
+    }
+    if (!Auth::attempt($username, $password)) {
+        flash('error', 'بيانات الدخول مش صح.');
+        redirect('/admin/login');
+    }
+    $intended = $_SESSION['_intended'] ?? '/admin';
+    unset($_SESSION['_intended']);
+    flash('success', 'أهلًا بيك.');
+    redirect(str_starts_with($intended, '/admin') ? $intended : '/admin');
+}
+
+function admin_logout(): void
+{
+    csrf_check();
+    Auth::logout();
+    flash('success', 'خرجت من لوحة التحكم.');
+    redirect('/admin/login');
+}
+
+function admin_dashboard(): void
+{
+    Auth::require();
+    $orders = db_orders(['per' => 6]);
+    view('admin/dashboard', [
+        'title'  => 'لوحة التحكم | ' . setting('shop_name'),
+        'stats'  => db_stats(),
+        'orders' => $orders['items'],
+        'top'    => db_top_products(5),
+        'low'    => db_products(['per' => 5, 'sort' => 'price_asc'])['items'],
+    ], 'admin');
+}
+
+function admin_orders(): void
+{
+    Auth::require();
+    $status = (string)($_GET['status'] ?? '');
+    $q = trim((string)($_GET['q'] ?? ''));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $result = db_orders(['status' => $status, 'q' => $q, 'page' => $page, 'per' => 20]);
+    view('admin/orders', [
+        'title'  => 'الطلبات | ' . setting('shop_name'),
+        'result' => $result,
+        'status' => $status,
+        'q'      => $q,
+    ], 'admin');
+}
+
+function admin_order_show(string $id): void
+{
+    Auth::require();
+    $order = db_order((int)$id);
+    if (!$order) {
+        flash('error', 'الطلب مش موجود.');
+        redirect('/admin/orders');
+    }
+    view('admin/order', [
+        'title'   => 'طلب ' . $order['code'] . ' | ' . setting('shop_name'),
+        'order'   => $order,
+        'items'   => db_order_items((int)$order['id']),
+        'history' => db_order_history((int)$order['id']),
+    ], 'admin');
+}
+
+function admin_order_status(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    $order = db_order((int)$id);
+    if (!$order) {
+        redirect('/admin/orders');
+    }
+    $status = (string)($_POST['status'] ?? '');
+    if (isset(statuses()[$status]) && $status !== $order['status']) {
+        db_set_status((int)$order['id'], $status, (string)($_POST['note'] ?? ''));
+        flash('success', 'حالة الطلب اتحدثت لـ ' . status_label($status) . '.');
+    }
+    redirect('/admin/orders/' . $order['id']);
+}
+
+function admin_order_invoice(string $id): void
+{
+    Auth::require();
+    $order = db_order((int)$id);
+    if (!$order) {
+        redirect('/admin/orders');
+    }
+    view('admin/invoice', ['order' => $order, 'items' => db_order_items((int)$order['id'])], 'print');
+}
+
+function admin_products(): void
+{
+    Auth::require();
+    $q = trim((string)($_GET['q'] ?? ''));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $pdo = Database::pdo();
+    $where = '1=1';
+    $args = [];
+    if ($q !== '') {
+        $where = '(p.name LIKE ? OR p.sku LIKE ?)';
+        $args = ['%' . $q . '%', '%' . $q . '%'];
+    }
+    $per = 20;
+    $offset = ($page - 1) * $per;
+    $st = $pdo->prepare("SELECT COUNT(*) FROM products p WHERE $where");
+    $st->execute($args);
+    $total = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT p.*, c.name AS category_name FROM products p JOIN categories c ON c.id = p.category_id WHERE $where ORDER BY p.id DESC LIMIT $per OFFSET $offset");
+    $st->execute($args);
+    view('admin/products', [
+        'title'    => 'المنتجات | ' . setting('shop_name'),
+        'items'    => $st->fetchAll(),
+        'total'    => $total,
+        'page'     => $page,
+        'pages'    => max(1, (int)ceil($total / $per)),
+        'q'        => $q,
+    ], 'admin');
+}
+
+function admin_product_new(): void
+{
+    Auth::require();
+    view('admin/product_form', [
+        'title'    => 'منتج جديد | ' . setting('shop_name'),
+        'product'  => null,
+        'variants' => [],
+        'cats'     => db_categories(false),
+    ], 'admin');
+}
+
+function admin_product_edit(string $id): void
+{
+    Auth::require();
+    $product = db_product_by_id((int)$id);
+    if (!$product) {
+        flash('error', 'المنتج مش موجود.');
+        redirect('/admin/products');
+    }
+    view('admin/product_form', [
+        'title'    => 'تعديل ' . $product['name'],
+        'product'  => $product,
+        'variants' => db_variants((int)$product['id']),
+        'cats'     => db_categories(false),
+    ], 'admin');
+}
+
+function admin_upload_image(string $field): ?string
+{
+    if (empty($_FILES[$field]) || ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    $f = $_FILES[$field];
+    if ($f['error'] !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('الصورة مش اترفعت صح.');
+    }
+    if ($f['size'] > 3 * 1024 * 1024) {
+        throw new RuntimeException('حجم الصورة أكبر من ٣ ميجا.');
+    }
+    $info = @getimagesize($f['tmp_name']);
+    if (!$info) {
+        throw new RuntimeException('الملف ده مش صورة.');
+    }
+    $allowed = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'];
+    if (!isset($allowed[$info[2]])) {
+        throw new RuntimeException('مسموح JPG أو PNG أو WEBP بس.');
+    }
+    $name = 'up-' . date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.' . $allowed[$info[2]];
+    $dir = BASE_PATH . '/public/assets/img/uploads';
+    if (!is_dir($dir)) {
+        mkdir($dir, 0775, true);
+    }
+    if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) {
+        throw new RuntimeException('ما قدرناش نحفظ الصورة.');
+    }
+    return 'uploads/' . $name;
+}
+
+function admin_product_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $id = (int)($_POST['id'] ?? 0);
+    $name = trim((string)($_POST['name'] ?? ''));
+    $catId = (int)($_POST['category_id'] ?? 0);
+    $price = (float)($_POST['price'] ?? 0);
+    $oldPrice = trim((string)($_POST['old_price'] ?? '')) === '' ? null : (float)$_POST['old_price'];
+    $stock = (int)($_POST['stock'] ?? 0);
+    $errors = [];
+    if (mb_strlen($name) < 3) {
+        $errors[] = 'اسم المنتج قصير.';
+    }
+    if ($catId <= 0) {
+        $errors[] = 'اختار القسم.';
+    }
+    if ($price <= 0) {
+        $errors[] = 'السعر لازم يكون أكبر من صفر.';
+    }
+    if ($oldPrice !== null && $oldPrice <= $price) {
+        $errors[] = 'السعر قبل الخصم لازم يكون أكبر من السعر الحالي.';
+    }
+    if ($errors) {
+        flash('error', implode(' ', $errors));
+        redirect($id ? '/admin/products/' . $id . '/edit' : '/admin/products/new');
+    }
+    $pdo = Database::pdo();
+    $slug = trim((string)($_POST['slug'] ?? ''));
+    if ($slug === '' || !preg_match('/^[a-z0-9\-]+$/', $slug)) {
+        $slug = 'item-' . strtolower(bin2hex(random_bytes(4)));
+    }
+    $image = (string)($_POST['existing_image'] ?? '');
+    try {
+        $up = admin_upload_image('image');
+        if ($up !== null) {
+            $image = $up;
+        }
+    } catch (RuntimeException $ex) {
+        flash('error', $ex->getMessage());
+        redirect($id ? '/admin/products/' . $id . '/edit' : '/admin/products/new');
+    }
+
+    $fields = [
+        'name' => $name,
+        'slug' => $slug,
+        'category_id' => $catId,
+        'price' => $price,
+        'old_price' => $oldPrice,
+        'stock' => $stock,
+        'sku' => trim((string)($_POST['sku'] ?? '')),
+        'short_desc' => trim((string)($_POST['short_desc'] ?? '')),
+        'description' => trim((string)($_POST['description'] ?? '')),
+        'image' => $image,
+        'badge' => trim((string)($_POST['badge'] ?? '')),
+        'featured' => isset($_POST['featured']) ? 1 : 0,
+        'active' => isset($_POST['active']) ? 1 : 0,
+        'rating' => min(5, max(0, (float)($_POST['rating'] ?? 5))),
+        'reviews_count' => max(0, (int)($_POST['reviews_count'] ?? 0)),
+    ];
+
+    if ($id > 0) {
+        $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($fields)));
+        $stmt = $pdo->prepare("UPDATE products SET $set WHERE id = ?");
+        $stmt->execute([...array_values($fields), $id]);
+    } else {
+        $fields['created_at'] = date('Y-m-d H:i:s');
+        $cols = implode(', ', array_keys($fields));
+        $ph = implode(', ', array_fill(0, count($fields), '?'));
+        $stmt = $pdo->prepare("INSERT INTO products ($cols) VALUES ($ph)");
+        $stmt->execute(array_values($fields));
+        $id = (int)$pdo->lastInsertId();
+    }
+
+    // المتغيرات
+    $pdo->prepare('DELETE FROM product_variants WHERE product_id = ?')->execute([$id]);
+    $labels = (array)($_POST['v_label'] ?? []);
+    $prices = (array)($_POST['v_price'] ?? []);
+    $stocks = (array)($_POST['v_stock'] ?? []);
+    $vins = $pdo->prepare('INSERT INTO product_variants (product_id, label, price, stock, sort) VALUES (?,?,?,?,?)');
+    $sort = 0;
+    foreach ($labels as $i => $label) {
+        $label = trim((string)$label);
+        $vprice = (float)($prices[$i] ?? 0);
+        if ($label === '' || $vprice <= 0) {
+            continue;
+        }
+        $vins->execute([$id, $label, $vprice, max(0, (int)($stocks[$i] ?? 0)), $sort++]);
+    }
+
+    flash('success', 'المنتج اتحفظ.');
+    redirect('/admin/products');
+}
+
+function admin_product_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Database::pdo()->prepare('UPDATE products SET active = 0 WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'المنتج اتشال من المتجر.');
+    redirect('/admin/products');
+}
+
+function admin_categories(): void
+{
+    Auth::require();
+    view('admin/categories', [
+        'title' => 'الأقسام | ' . setting('shop_name'),
+        'items' => db_categories(false),
+    ], 'admin');
+}
+
+function admin_category_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $id = (int)($_POST['id'] ?? 0);
+    $name = trim((string)($_POST['name'] ?? ''));
+    $slug = strtolower(trim((string)($_POST['slug'] ?? '')));
+    if (!preg_match('/^[a-z0-9\-]+$/', $slug)) {
+        $slug = 'cat-' . strtolower(bin2hex(random_bytes(3)));
+    }
+    if (mb_strlen($name) < 2) {
+        flash('error', 'اسم القسم قصير.');
+        redirect('/admin/categories');
+    }
+    $pdo = Database::pdo();
+    $data = [$name, $slug, trim((string)($_POST['icon'] ?? 'icon-paw')), trim((string)($_POST['tagline'] ?? '')), (int)($_POST['sort'] ?? 0), isset($_POST['active']) ? 1 : 0];
+    if ($id > 0) {
+        $pdo->prepare('UPDATE categories SET name = ?, slug = ?, icon = ?, tagline = ?, sort = ?, active = ? WHERE id = ?')
+            ->execute([...$data, $id]);
+    } else {
+        $pdo->prepare('INSERT INTO categories (name, slug, icon, tagline, sort, active) VALUES (?,?,?,?,?,?)')
+            ->execute($data);
+    }
+    flash('success', 'القسم اتحفظ.');
+    redirect('/admin/categories');
+}
+
+function admin_category_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    $pdo = Database::pdo();
+    $st = $pdo->prepare('SELECT COUNT(*) FROM products WHERE category_id = ?');
+    $st->execute([(int)$id]);
+    if ((int)$st->fetchColumn() > 0) {
+        flash('error', 'القسم فيه منتجات. انقلها لقسم تاني الأول.');
+        redirect('/admin/categories');
+    }
+    $pdo->prepare('DELETE FROM categories WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'القسم اتشال.');
+    redirect('/admin/categories');
+}
+
+function admin_coupons(): void
+{
+    Auth::require();
+    view('admin/coupons', [
+        'title' => 'الكوبونات | ' . setting('shop_name'),
+        'items' => Database::pdo()->query('SELECT * FROM coupons ORDER BY id DESC')->fetchAll(),
+    ], 'admin');
+}
+
+function admin_coupon_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $id = (int)($_POST['id'] ?? 0);
+    $code = strtoupper(trim((string)($_POST['code'] ?? '')));
+    $type = (string)($_POST['type'] ?? 'percent');
+    $value = (float)($_POST['value'] ?? 0);
+    if (!preg_match('/^[A-Z0-9\-]{3,40}$/', $code) || $value <= 0 || !in_array($type, ['percent', 'fixed'], true)) {
+        flash('error', 'بيانات الكوبون مش صح.');
+        redirect('/admin/coupons');
+    }
+    $pdo = Database::pdo();
+    $args = [$code, $type, $value, (float)($_POST['min_total'] ?? 0), (int)($_POST['max_uses'] ?? 0), isset($_POST['active']) ? 1 : 0, trim((string)($_POST['expires_at'] ?? '')) ?: null];
+    if ($id > 0) {
+        $pdo->prepare('UPDATE coupons SET code = ?, type = ?, value = ?, min_total = ?, max_uses = ?, active = ?, expires_at = ? WHERE id = ?')
+            ->execute([...$args, $id]);
+    } else {
+        $pdo->prepare('INSERT INTO coupons (code, type, value, min_total, max_uses, active, expires_at) VALUES (?,?,?,?,?,?,?)')
+            ->execute($args);
+    }
+    flash('success', 'الكوبون اتحفظ.');
+    redirect('/admin/coupons');
+}
+
+function admin_coupon_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Database::pdo()->prepare('DELETE FROM coupons WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'الكوبون اتشال.');
+    redirect('/admin/coupons');
+}
+
+function admin_customers(): void
+{
+    Auth::require();
+    view('admin/customers', [
+        'title' => 'العملاء | ' . setting('shop_name'),
+        'items' => db_customers(200),
+    ], 'admin');
+}
+
+function admin_settings(): void
+{
+    Auth::require();
+    $keys = ['shop_name', 'shop_name_en', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'announce', 'free_delivery_over', 'cod_note', 'instagram', 'facebook'];
+    $vals = [];
+    foreach ($keys as $k) {
+        $vals[$k] = setting($k, '');
+    }
+    view('admin/settings', ['title' => 'الإعدادات | ' . setting('shop_name'), 'vals' => $vals], 'admin');
+}
+
+function admin_settings_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $keys = ['shop_name', 'shop_name_en', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'announce', 'free_delivery_over', 'cod_note', 'instagram', 'facebook'];
+    foreach ($keys as $k) {
+        if (array_key_exists($k, $_POST)) {
+            setting_set($k, trim((string)$_POST[$k]));
+        }
+    }
+    flash('success', 'الإعدادات اتحفظت.');
+    redirect('/admin/settings');
+}
+
+function admin_password_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $current = (string)($_POST['current_password'] ?? '');
+    $new = (string)($_POST['new_password'] ?? '');
+    $confirm = (string)($_POST['confirm_password'] ?? '');
+    $user = Auth::user();
+    $st = Database::pdo()->prepare('SELECT password_hash FROM admin_users WHERE id = ?');
+    $st->execute([$user['id']]);
+    $hash = (string)$st->fetchColumn();
+    if (!password_verify($current, $hash)) {
+        flash('error', 'كلمة السر الحالية غلط.');
+        redirect('/admin/settings');
+    }
+    if (strlen($new) < 8) {
+        flash('error', 'كلمة السر الجديدة لازم ٨ حروف على الأقل.');
+        redirect('/admin/settings');
+    }
+    if ($new !== $confirm) {
+        flash('error', 'كلمة السر الجديدة والتأكيد مش زي بعض.');
+        redirect('/admin/settings');
+    }
+    Database::pdo()->prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?')
+        ->execute([password_hash($new, PASSWORD_DEFAULT), $user['id']]);
+    flash('success', 'كلمة السر اتغيرت.');
+    redirect('/admin/settings');
+}

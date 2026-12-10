@@ -1,0 +1,82 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../app/bootstrap.php';
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if (BASE_URL !== '' && str_starts_with($path, BASE_URL)) {
+    $path = substr($path, strlen(BASE_URL));
+}
+if (isset($_GET['r'])) {              // بديل لو الاستضافة مفيهاش rewrite
+    $path = '/' . ltrim((string)$_GET['r'], '/');
+}
+$path = '/' . trim(rawurldecode($path), '/');
+
+require BASE_PATH . '/app/controllers/store.php';
+require BASE_PATH . '/app/controllers/cart.php';
+require BASE_PATH . '/app/controllers/checkout.php';
+require BASE_PATH . '/app/controllers/admin.php';
+
+$routes = [
+    // المتجر
+    ['GET',  '#^/$#',                          'store_home'],
+    ['GET',  '#^/shop$#',                      'store_shop'],
+    ['GET',  '#^/product/([a-z0-9\-]+)$#',     'store_product'],
+    ['GET',  '#^/about$#',                     'store_page_about'],
+    ['GET',  '#^/contact$#',                   'store_page_contact'],
+    ['POST', '#^/contact$#',                   'store_contact_submit'],
+    ['GET',  '#^/policy$#',                    'store_page_policy'],
+    ['GET',  '#^/faq$#',                       'store_page_faq'],
+    ['GET',  '#^/track$#',                     'store_track_form'],
+    ['POST', '#^/track$#',                     'store_track_submit'],
+
+    // السلة والدفع
+    ['GET',  '#^/cart$#',                      'cart_show'],
+    ['POST', '#^/cart/add$#',                  'cart_add'],
+    ['POST', '#^/cart/update$#',               'cart_update'],
+    ['POST', '#^/cart/remove$#',               'cart_remove'],
+    ['POST', '#^/cart/coupon$#',               'cart_coupon'],
+    ['GET',  '#^/checkout$#',                  'checkout_show'],
+    ['POST', '#^/checkout$#',                  'checkout_place'],
+    ['GET',  '#^/order/([A-Za-z0-9\-]+)$#',    'order_success'],
+
+    // لوحة التحكم
+    ['GET',  '#^/admin/login$#',               'admin_login_form'],
+    ['POST', '#^/admin/login$#',               'admin_login_submit'],
+    ['POST', '#^/admin/logout$#',              'admin_logout'],
+    ['GET',  '#^/admin$#',                     'admin_dashboard'],
+    ['GET',  '#^/admin/orders$#',              'admin_orders'],
+    ['GET',  '#^/admin/orders/(\d+)$#',        'admin_order_show'],
+    ['POST', '#^/admin/orders/(\d+)/status$#', 'admin_order_status'],
+    ['GET',  '#^/admin/orders/(\d+)/invoice$#','admin_order_invoice'],
+    ['GET',  '#^/admin/products$#',            'admin_products'],
+    ['GET',  '#^/admin/products/new$#',        'admin_product_new'],
+    ['GET',  '#^/admin/products/(\d+)/edit$#', 'admin_product_edit'],
+    ['POST', '#^/admin/products/save$#',       'admin_product_save'],
+    ['POST', '#^/admin/products/(\d+)/delete$#','admin_product_delete'],
+    ['GET',  '#^/admin/categories$#',          'admin_categories'],
+    ['POST', '#^/admin/categories/save$#',     'admin_category_save'],
+    ['POST', '#^/admin/categories/(\d+)/delete$#','admin_category_delete'],
+    ['GET',  '#^/admin/coupons$#',             'admin_coupons'],
+    ['POST', '#^/admin/coupons/save$#',        'admin_coupon_save'],
+    ['POST', '#^/admin/coupons/(\d+)/delete$#','admin_coupon_delete'],
+    ['GET',  '#^/admin/customers$#',           'admin_customers'],
+    ['GET',  '#^/admin/settings$#',            'admin_settings'],
+    ['POST', '#^/admin/settings$#',            'admin_settings_save'],
+    ['POST', '#^/admin/password$#',            'admin_password_save'],
+];
+
+foreach ($routes as [$m, $pattern, $handler]) {
+    if ($m !== $method) {
+        continue;
+    }
+    if (preg_match($pattern, $path, $mch)) {
+        $handler(...array_slice($mch, 1));
+        return;
+    }
+}
+
+http_response_code(404);
+require BASE_PATH . '/app/controllers/store.php';
+store_not_found();

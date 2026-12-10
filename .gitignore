@@ -1,0 +1,12 @@
+/storage/*.sqlite
+/storage/*.sqlite-*
+/storage/logs/*.log
+/public/assets/img/uploads/*
+!/public/assets/img/uploads/.gitkeep
+.env
+.DS_Store
+
+# build output + local overrides
+/dist/
+/config/local.php
+/storage/data.sqlite

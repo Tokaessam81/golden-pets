@@ -1,0 +1,67 @@
+<section class="page-head wrap">
+  <nav class="crumbs"><a href="<?= e(url('/')) ?>">الرئيسية</a> <span>/</span> <b>السلة</b></nav>
+  <h1>سلة الطلبات</h1>
+</section>
+
+<section class="wrap cart-layout">
+  <?php if (!$items): ?>
+    <div class="empty-state big">
+      <span class="es-ic"><?= ui_icon('box', 44) ?></span>
+      <h3>السلة فاضية</h3>
+      <p>ابدأ من المتجر واختار حاجة لصاحبك اللي فرو.</p>
+      <a class="btn btn-primary" href="<?= e(url('/shop')) ?>">تسوق دلوقتي</a>
+    </div>
+  <?php else: ?>
+    <div class="cart-items">
+      <?php foreach ($items as $it): ?>
+        <article class="cart-row">
+          <a class="cart-thumb" href="<?= e(url('/product/' . $it['slug'])) ?>">
+            <img src="<?= e(asset('img/products/' . $it['image'])) ?>" alt="<?= e($it['name']) ?>" width="96" height="96">
+          </a>
+          <div class="cart-mid">
+            <a class="cart-name" href="<?= e(url('/product/' . $it['slug'])) ?>"><?= e($it['name']) ?></a>
+            <?php if ($it['variant'] !== ''): ?><span class="cart-variant"><?= e($it['variant']) ?></span><?php endif; ?>
+            <span class="cart-unit"><?= e(money($it['price'])) ?> للقطعة</span>
+          </div>
+          <form class="cart-qty" method="post" action="<?= e(url('/cart/update')) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="key" value="<?= e($it['key']) ?>">
+            <button class="qty-btn" name="qty" value="<?= $it['qty'] - 1 ?>" type="submit">−</button>
+            <input type="number" name="qty" value="<?= (int)$it['qty'] ?>" min="1" max="20" onchange="this.form.submit()" aria-label="الكمية">
+            <button class="qty-btn" name="qty" value="<?= $it['qty'] + 1 ?>" type="submit">+</button>
+          </form>
+          <div class="cart-line"><?= e(money($it['total'])) ?></div>
+          <form method="post" action="<?= e(url('/cart/remove')) ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="key" value="<?= e($it['key']) ?>">
+            <button class="link-danger" type="submit">شيل</button>
+          </form>
+        </article>
+      <?php endforeach; ?>
+      <a class="link-more" href="<?= e(url('/shop')) ?>">← كمّل تسوق</a>
+    </div>
+
+    <aside class="cart-summary">
+      <h3>ملخص الطلب</h3>
+      <div class="sum-row"><span>المجموع</span><b><?= e(money($subtotal)) ?></b></div>
+      <?php if ($discount > 0): ?>
+        <div class="sum-row discount"><span>خصم <?= e($coupon['code'] ?? '') ?></span><b>-<?= e(money($discount)) ?></b></div>
+      <?php endif; ?>
+      <div class="sum-row"><span>التوصيل</span><b class="muted">بيتحسب في صفحة الدفع</b></div>
+      <div class="sum-row total"><span>الإجمالي قبل التوصيل</span><b><?= e(money($subtotal - $discount)) ?></b></div>
+
+      <form method="post" action="<?= e(url('/cart/coupon')) ?>" class="coupon-form">
+        <?= csrf_field() ?>
+        <input type="text" name="code" placeholder="كود الخصم" value="<?= e($coupon['code'] ?? '') ?>" aria-label="كود الخصم">
+        <button class="btn btn-sm btn-dark">تفعيل</button>
+      </form>
+      <?php if ($coupon): ?><p class="hint">الكوبون <?= e($coupon['code']) ?> مفعّل. عايز تشيله؟ سيب الخانة فاضية واضغط تفعيل.</p><?php endif; ?>
+
+      <a class="btn btn-primary btn-lg btn-block" href="<?= e(url('/checkout')) ?>">كمّل الطلب</a>
+      <div class="cod-mini">
+        <b>💵 الدفع عند الاستلام</b>
+        <span>بتستلم وتتأكد من طلبك قبل ما تدفع.</span>
+      </div>
+    </aside>
+  <?php endif; ?>
+</section>
