@@ -55,8 +55,11 @@
       <?php foreach (($offers['lines'] ?? []) as $ln): ?>
         <div class="sum-row discount"><span><?= e($ln['title']) ?><?= ($ln['kind'] ?? '') === 'coupon' ? ' (' . e($ln['code'] ?? '') . ')' : '' ?></span><b>-<?= e(money($ln['amount'])) ?></b></div>
       <?php endforeach; ?>
+      <?php if (!empty($reward)): ?>
+        <div class="sum-row discount"><span>مكافأة: <?= e($reward['title']) ?></span><b>-<?= e(money($reward['amount'])) ?></b></div>
+      <?php endif; ?>
       <div class="sum-row"><span>التوصيل</span><b class="muted">بيتحسب في صفحة الدفع</b></div>
-      <div class="sum-row total"><span>الإجمالي قبل التوصيل</span><b><?= e(money($subtotal - ($offers['total'] ?? 0))) ?></b></div>
+      <div class="sum-row total"><span>الإجمالي قبل التوصيل</span><b><?= e(money($subtotal - ($offers['total'] ?? 0) - (!empty($reward) ? $reward['amount'] : 0))) ?></b></div>
 
       <form method="post" action="<?= e(url('/cart/coupon')) ?>" class="coupon-form">
         <?= csrf_field() ?>

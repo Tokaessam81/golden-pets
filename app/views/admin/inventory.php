@@ -2,7 +2,7 @@
 $unit = Inventory::unitWeight($inv);
 $totalKg = Inventory::totalGrams($inv) / 1000;
 $looseKg = (int)$inv['loose_grams'] / 1000;
-$reservedKg = (int)$inv['reserved_grams'] / 1000;
+$reservedKg = (int)($reservedGrams ?? $inv['reserved_grams']) / 1000;
 ?>
 <div class="adm-page-head">
   <p class="muted" style="margin:0">الشكاير المقفولة والسايب بيتخصموا من نفس الرصيد.</p>

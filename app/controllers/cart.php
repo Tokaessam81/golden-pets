@@ -21,6 +21,7 @@ function cart_show(): void
     foreach ($items as $it) {
         $subtotal += $it['total'];
     }
+    $customer = Customer::current();
     view('cart', [
         'title'    => 'سلة الطلبات | ' . setting('shop_name'),
         'items'    => $items,
@@ -28,6 +29,7 @@ function cart_show(): void
         'offers'   => Cart::offers(),
         'discount' => Cart::discount($subtotal),
         'coupon'   => Cart::coupon(),
+        'reward'   => $customer ? Points::applicable((int)$customer['id'], $items, $subtotal) : null,
         'suggestions' => db_cart_suggestions(array_column($items, 'id')),
     ]);
 }

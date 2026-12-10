@@ -211,6 +211,31 @@ final class Inventory
         }
     }
 
+    /** عند إلغاء طلب اتأكد قبل كده: الكميات اللي اتباعت فعلاً بترجع للمخزون. */
+    public static function returnOrder(PDO $pdo, int $orderId): void
+    {
+        $st = $pdo->prepare("SELECT * FROM order_items WHERE order_id = ? AND reservation_state = 'consumed'");
+        $st->execute([$orderId]);
+        foreach ($st->fetchAll() as $it) {
+            $pid = (int)$it['product_id'];
+            $vid = $it['variant_id'] ? (int)$it['variant_id'] : null;
+            $inv = self::row($pdo, $pid, $vid);
+            if ($it['sell_mode'] === 'loose') {
+                $grams = max(0, (int)$it['weight_grams']);
+                $inv['loose_grams'] = (int)$inv['loose_grams'] + $grams;
+                self::save($pdo, $pid, (int)$inv['variant_id'], $inv);
+                self::move($pdo, $pid, (int)$inv['variant_id'], 'return', 0, $grams, $inv, 'إلغاء طلب ' . $orderId, $orderId);
+            } else {
+                $units = max(0, (int)$it['qty']);
+                $inv['sealed_units'] = (int)$inv['sealed_units'] + $units;
+                self::save($pdo, $pid, (int)$inv['variant_id'], $inv);
+                self::move($pdo, $pid, (int)$inv['variant_id'], 'return', $units, 0, $inv, 'إلغاء طلب ' . $orderId, $orderId);
+            }
+            self::syncProductStock($pdo, $pid);
+            $pdo->prepare("UPDATE order_items SET reservation_state = 'returned' WHERE id = ?")->execute([(int)$it['id']]);
+        }
+    }
+
     /** حجوزات عدّت ٢٤ ساعة على طلبات لسه ما اتأكدتش بترجع للمخزون. */
     public static function expireReservations(PDO $pdo): int
     {
@@ -258,6 +283,7 @@ final class Inventory
             'adjust'      => 'تعديل يدوي',
             'reserve'     => 'حجز طلب',
             'release'     => 'فك حجز',
+            'return'      => 'مرتجع إلغاء',
         ][$kind] ?? $kind;
     }
 }

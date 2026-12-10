@@ -928,10 +928,15 @@ function admin_inventory(string $id): void
     foreach (db_variants($pid) as $v) {
         $variants[] = ['v' => $v, 'inv' => Inventory::row($pdo, $pid, (int)$v['id'])];
     }
+    $reservedGrams = (int)$inv['reserved_grams'];
+    foreach ($variants as $vv) {
+        $reservedGrams += (int)$vv['inv']['reserved_grams'];
+    }
     view('admin/inventory', [
         'title'    => 'المخزون | ' . $product['name'],
         'product'  => $product,
         'inv'      => $inv,
+        'reservedGrams' => $reservedGrams,
         'variants' => $variants,
         'moves'    => Inventory::movements($pdo, $pid, 30),
     ], 'admin');

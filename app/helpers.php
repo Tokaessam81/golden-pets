@@ -224,7 +224,7 @@ function format_grams(int $grams): string
         return '٠';
     }
     if ($grams < 1000) {
-        return rtrim(rtrim(number_format($grams, 0, '.', ''), '0'), '.') . ' جرام';
+        return number_format($grams, 0, '.', '') . ' جرام';
     }
     $kg = $grams / 1000;
     $txt = rtrim(rtrim(number_format($kg, 3, '.', ''), '0'), '.');

@@ -186,6 +186,30 @@ final class Points
         return $best;
     }
 
+    /** إلغاء طلب: نسحب النقاط اللي اتكسبت منه (والرصيد ما ينزلش تحت الصفر). */
+    public static function reverseOrder(int $customerId, int $orderId): int
+    {
+        if ($customerId <= 0) {
+            return 0;
+        }
+        $pdo = Database::pdo();
+        $st = $pdo->prepare('SELECT COALESCE(SUM(delta),0) FROM points_ledger WHERE order_id = ? AND delta > 0');
+        $st->execute([$orderId]);
+        $earned = (int)$st->fetchColumn();
+        if ($earned <= 0) {
+            return 0;
+        }
+        $take = min($earned, self::balance($customerId));
+        if ($take <= 0) {
+            return 0;
+        }
+        $pdo->prepare('UPDATE customers SET points_balance = points_balance - ? WHERE id = ?')->execute([$take, $customerId]);
+        $balance = self::balance($customerId);
+        $pdo->prepare('INSERT INTO points_ledger (customer_id, order_id, delta, balance_after, reason, created_at) VALUES (?,?,?,?,?,?)')
+            ->execute([$customerId, $orderId, -$take, $balance, mb_substr('إلغاء طلب رقم ' . $orderId, 0, 120), date('Y-m-d H:i:s')]);
+        return $take;
+    }
+
     public static function markUsed(int $redemptionId, int $orderId): void
     {
         Database::pdo()->prepare("UPDATE reward_redemptions SET status = 'used', order_id = ?, used_at = ? WHERE id = ? AND status = 'issued'")

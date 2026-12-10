@@ -365,7 +365,15 @@ function db_set_status(int $orderId, string $status, string $note = ''): void
                 }
             }
         } elseif ($status === 'cancelled') {
+            // فك الحجز للطلبات اللي لسه ما اتأكدتش، وإرجاع الكميات للطلبات اللي اتباعت فعلًا
             Inventory::releaseOrder($pdo, $orderId, 'إلغاء الطلب');
+            Inventory::returnOrder($pdo, $orderId);
+            $st = $pdo->prepare('SELECT customer_id FROM orders WHERE id = ?');
+            $st->execute([$orderId]);
+            $cid = (int)($st->fetchColumn() ?: 0);
+            if ($cid > 0) {
+                Points::reverseOrder($cid, $orderId);
+            }
         }
         $pdo->commit();
         // رسالة الحالة: بعد الحفظ، وعشان أي مشكلة في الرسائل ما ترجعش الطلب
