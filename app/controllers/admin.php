@@ -262,6 +262,7 @@ function admin_product_save(): void
         'min_weight_grams' => max(0, (int)($_POST['min_weight_grams'] ?? 0)),
         'weight_step_grams' => max(0, (int)($_POST['weight_step_grams'] ?? 0)),
         'preset_weights' => implode(',', preset_weight_list($_POST['preset_weights'] ?? '')),
+        'points_per_product' => max(0, (int)($_POST['points_per_product'] ?? 0)),
     ];
 
     if ($id > 0) {
@@ -458,7 +459,110 @@ function admin_customer_show(string $id): void
         'customer'  => $c,
         'orders'    => Customer::orders((int)$c['id'], 50),
         'addresses' => Customer::addresses((int)$c['id']),
+        'points'    => Points::balance((int)$c['id']),
+        'ledger'    => Points::ledger((int)$c['id'], 30),
+        'redemptions' => Points::redemptions((int)$c['id']),
     ], 'admin');
+}
+
+function admin_rewards(): void
+{
+    Auth::require();
+    $pdo = Database::pdo();
+    view('admin/rewards', [
+        'title'   => 'المكافآت | ' . setting('shop_name'),
+        'rewards' => Points::rewards(false),
+        'products'=> db_products(['per' => 200])['items'],
+        'edit'    => isset($_GET['edit']) ? Points::reward((int)$_GET['edit']) : null,
+        'perEgp'  => Points::perEgp(),
+        'expiry'  => Points::expiryMonths(),
+    ], 'admin');
+}
+
+function admin_reward_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $id = (int)($_POST['id'] ?? 0);
+    $title = trim((string)($_POST['title'] ?? ''));
+    $type = in_array(($_POST['type'] ?? 'fixed'), ['percent', 'fixed', 'free_product'], true) ? (string)$_POST['type'] : 'fixed';
+    $value = max(0, (float)($_POST['value'] ?? 0));
+    $productId = (int)($_POST['product_id'] ?? 0);
+    $cost = max(0, (int)($_POST['points_cost'] ?? 0));
+    $active = isset($_POST['active']) ? 1 : 0;
+    $sort = (int)($_POST['sort'] ?? 0);
+    if ($title === '' || $cost <= 0) {
+        flash('error', 'اكتب اسم المكافأة وتكلفتها بالنقاط.');
+        redirect('/admin/rewards');
+    }
+    if ($type === 'free_product' && $productId <= 0) {
+        flash('error', 'اختار المنتج المجاني.');
+        redirect('/admin/rewards');
+    }
+    if ($type === 'percent' && ($value <= 0 || $value > 100)) {
+        flash('error', 'نسبة الخصم بين ١ و١٠٠.');
+        redirect('/admin/rewards');
+    }
+    $pdo = Database::pdo();
+    if ($id > 0) {
+        $pdo->prepare('UPDATE rewards SET title = ?, type = ?, value = ?, product_id = ?, points_cost = ?, active = ?, sort = ? WHERE id = ?')
+            ->execute([$title, $type, $value, $productId ?: null, $cost, $active, $sort, $id]);
+    } else {
+        $pdo->prepare('INSERT INTO rewards (title, type, value, product_id, points_cost, active, sort, created_at) VALUES (?,?,?,?,?,?,?,?)')
+            ->execute([$title, $type, $value, $productId ?: null, $cost, $active, $sort, date('Y-m-d H:i:s')]);
+    }
+    flash('success', 'المكافأة اتحفظت.');
+    redirect('/admin/rewards');
+}
+
+function admin_reward_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Database::pdo()->prepare('DELETE FROM rewards WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'المكافأة اتشالت.');
+    redirect('/admin/rewards');
+}
+
+function admin_suggestions(): void
+{
+    Auth::require();
+    $pdo = Database::pdo();
+    $rows = $pdo->query('SELECT s.*, p.name, p.price, p.image FROM cart_suggestions s LEFT JOIN products p ON p.id = s.product_id ORDER BY s.sort ASC, s.id DESC')->fetchAll();
+    view('admin/suggestions', [
+        'title'    => 'أبسيل السلة | ' . setting('shop_name'),
+        'rows'     => $rows,
+        'products' => db_products(['per' => 200])['items'],
+    ], 'admin');
+}
+
+function admin_suggestion_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $pid = (int)($_POST['product_id'] ?? 0);
+    if ($pid <= 0) {
+        flash('error', 'اختار منتج.');
+        redirect('/admin/suggestions');
+    }
+    $pdo = Database::pdo();
+    $chk = $pdo->prepare('SELECT COUNT(*) FROM cart_suggestions WHERE product_id = ?');
+    $chk->execute([$pid]);
+    if ((int)$chk->fetchColumn() === 0) {
+        $pdo->prepare('INSERT INTO cart_suggestions (product_id, sort, active, created_at) VALUES (?,?,1,?)')
+            ->execute([$pid, (int)($_POST['sort'] ?? 0), date('Y-m-d H:i:s')]);
+    }
+    flash('success', 'المنتج اتضاف للأبسيل.');
+    redirect('/admin/suggestions');
+}
+
+function admin_suggestion_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Database::pdo()->prepare('DELETE FROM cart_suggestions WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'المنتج اتشال من الأبسيل.');
+    redirect('/admin/suggestions');
 }
 
 function admin_otp_queue(): void
@@ -536,7 +640,7 @@ function admin_inventory_adjust(): void
 function admin_settings(): void
 {
     Auth::require();
-    $keys = ['shop_name', 'shop_name_en', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'announce', 'free_delivery_over', 'cod_note', 'instagram', 'facebook'];
+    $keys = ['shop_name', 'shop_name_en', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'announce', 'free_delivery_over', 'cod_note', 'instagram', 'facebook', 'points_per_10_egp', 'points_expiry_months'];
     $vals = [];
     foreach ($keys as $k) {
         $vals[$k] = setting($k, '');

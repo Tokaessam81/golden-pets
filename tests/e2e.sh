@@ -130,6 +130,57 @@ T=$(tok $AJ /admin/settings)
 ck "حفظ الإعدادات" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&shop_name=جولدن بيتس&shop_name_en=Golden Pets&tagline=كل حاجة لصاحبك اللي فرو&phone=01025293240&whatsapp=201025293240&address=البر الشرقي أمام بازار الجمهورية شبين الكوم&hours=من 10 ص لـ 11 م&announce=توصيل ودفع عند الاستلام&free_delivery_over=1500&cod_note=الدفع كاش عند الاستلام&facebook=" $BASE/admin/settings)"
 curl -s $BASE/ -o /tmp/s13.html; has "الإعدادات ظاهرة في الموقع" "البر الشرقي" /tmp/s13.html
 
+echo "== 7ب. النقاط والمكافآت =="
+# حساب عميل جديد عن طريق OTP
+LJ=/tmp/gp-lj.txt; rm -f $LJ
+T=$(tok $LJ /account/register)
+ck "تسجيل حساب عميل" 302 "$(code -b $LJ -c $LJ -X POST -d "_csrf=$T&name=عميل نقاط&phone=01123456789&password=Password123&password_confirm=Password123" $BASE/account/register)"
+OTP=$(q "select code_text from otp_outbox where phone='01123456789' order by id desc limit 1")
+T=$(tok $LJ /account/verify)
+ck "تأكيد الحساب بالكود" 302 "$(code -b $LJ -c $LJ -X POST -d "_csrf=$T&phone=01123456789&purpose=register&code=$OTP" $BASE/account/verify)"
+ck "صفحة مكافآتي" 200 "$(code -b $LJ $BASE/account/rewards)"
+curl -s -b $LJ $BASE/account/rewards -o /tmp/r1.html; has "رصيد النقاط ظاهر" "نقطة" /tmp/r1.html
+# مكافأة من لوحة التحكم
+T=$(tok $AJ /admin/rewards)
+ck "إضافة مكافأة" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=0&title=خصم ٥٠ جنيه&type=fixed&value=50&points_cost=40&sort=0&active=on" $BASE/admin/rewards/save)"
+ck "المكافأة اتسجلت" 1 "$(q "select count(*) from rewards where title='خصم ٥٠ جنيه'")"
+ck "صفحة المكافآت في اللوحة" 200 "$(code -b $AJ $BASE/admin/rewards)"
+curl -s -b $AJ $BASE/admin/rewards -o /tmp/r2.html; has "المكافأة في اللوحة" "خصم ٥٠ جنيه" /tmp/r2.html
+# رصيد مش كفاية
+CUST=$(q "select id from customers where phone='01123456789'")
+T=$(tok $LJ /account/rewards)
+ck "استبدال بدون رصيد مرفوض" 302 "$(code -b $LJ -c $LJ -X POST -d "_csrf=$T&reward_id=1" $BASE/account/rewards/redeem)"
+ck "مفيش استبدال اتسجل" 0 "$(q "select count(*) from reward_redemptions where customer_id=$CUST")"
+# رصيد كفاية
+/tmp/php8.4.23/php -r '$p=new PDO("sqlite:".getenv("GPDB"));$p->exec("update customers set points_balance=100 where id='$CUST'");'
+T=$(tok $LJ /account/rewards)
+ck "استبدال مع رصيد كفاية" 302 "$(code -b $LJ -c $LJ -X POST -d "_csrf=$T&reward_id=1" $BASE/account/rewards/redeem)"
+ck "الاستبدال اتسجل" 1 "$(q "select count(*) from reward_redemptions where customer_id=$CUST and status='issued'")"
+ck "الرصيد نقص ٤٠" 60 "$(q "select points_balance from customers where id=$CUST")"
+# أبسيل السلة
+T=$(tok $AJ /admin/suggestions)
+ck "إضافة اقتراح للسلة" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&product_id=2&sort=0" $BASE/admin/suggestions/save)"
+ck "الاقتراح اتسجل" 1 "$(q "select count(*) from cart_suggestions where product_id=2")"
+T=$(tok $LJ /product/royal-canin-maxi)
+curl -s -b $LJ -c $LJ -X POST -d "_csrf=$T&product_id=1&qty=1" $BASE/cart/add -o /dev/null
+curl -s -b $LJ $BASE/cart -o /tmp/r3.html; has "الاقتراحات في السلة" "ناس بتشتري معاه" /tmp/r3.html
+ck "صفحة الاقتراحات في اللوحة" 200 "$(code -b $AJ $BASE/admin/suggestions)"
+# الكاشير: المكافأة بتتخصم
+curl -s -b $LJ $BASE/checkout -o /tmp/r4.html; has "خصم المكافأة في الدفع" "مكافأة" /tmp/r4.html
+T=$(tok $LJ /checkout)
+curl -s -b $LJ -c $LJ -X POST -d "_csrf=$T&customer_name=عميل نقاط&phone=01123456789&governorate=المنوفية&city=شبين الكوم&address=شارع الجمهورية ٥" -D /tmp/h2.txt -o /dev/null $BASE/checkout
+NEWCODE=$(grep -o 'GP-[0-9]*-[A-Z0-9]*' /tmp/h2.txt | head -1)
+ck "طلب النقاط اتعمل" 1 "$(q "select count(*) from orders where customer_id=$CUST")"
+ck "المكافأة اتخصمت من الطلب" 1 "$(q "select count(*) from orders where customer_id=$CUST and discount>=50")"
+ck "الاستبدال اتستخدم" 1 "$(q "select count(*) from reward_redemptions where customer_id=$CUST and status='used'")"
+# تأكيد الطلب بيدي نقاط
+OID2=$(q "select id from orders where customer_id=$CUST order by id desc limit 1")
+T=$(tok $AJ "/admin/orders/$OID2")
+ck "تأكيد طلب النقاط" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&status=confirmed" $BASE/admin/orders/$OID2/status)"
+ck "النقاط اتضافت بعد التأكيد" 1 "$(q "select count(*) from points_ledger where customer_id=$CUST and delta>0")"
+ck "الرصيد طلع فوق ٦٠" 1 "$(q "select case when points_balance>60 then 1 else 0 end from customers where id=$CUST")"
+
+
 echo "== 8. الأمان =="
 ck "POST بدون CSRF مرفوض" 419 "$(code -X POST -d "product_id=1&qty=1" $BASE/cart/add)"
 ck "تسجيل الخروج مطلوب توكن" 419 "$(code -X POST $BASE/admin/logout)"

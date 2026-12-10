@@ -155,6 +155,43 @@ final class Database
                 note VARCHAR(200) NOT NULL DEFAULT '',
                 created_at VARCHAR(19) NOT NULL
             )$engine",
+            "CREATE TABLE IF NOT EXISTS points_ledger (
+                id $pk,
+                customer_id INT NOT NULL,
+                order_id INT NULL,
+                delta INT NOT NULL,
+                balance_after INT NOT NULL,
+                reason VARCHAR(120) NOT NULL DEFAULT '',
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS rewards (
+                id $pk,
+                title VARCHAR(120) NOT NULL,
+                type VARCHAR(20) NOT NULL DEFAULT 'fixed',
+                value DECIMAL(10,2) NOT NULL DEFAULT 0,
+                product_id INT NULL,
+                points_cost INT NOT NULL DEFAULT 0,
+                active INT NOT NULL DEFAULT 1,
+                sort INT NOT NULL DEFAULT 0,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS reward_redemptions (
+                id $pk,
+                reward_id INT NOT NULL,
+                customer_id INT NOT NULL,
+                points_spent INT NOT NULL DEFAULT 0,
+                status VARCHAR(12) NOT NULL DEFAULT 'issued',
+                order_id INT NULL,
+                created_at VARCHAR(19) NOT NULL,
+                used_at VARCHAR(19) NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS cart_suggestions (
+                id $pk,
+                product_id INT NOT NULL,
+                sort INT NOT NULL DEFAULT 0,
+                active INT NOT NULL DEFAULT 1,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
             "CREATE TABLE IF NOT EXISTS customers (
                 id $pk,
                 phone VARCHAR(20) NOT NULL UNIQUE,
@@ -263,6 +300,8 @@ final class Database
             'cod_note'         => 'الدفع كاش عند الاستلام بس. بتستلم وتتأكد من طلبك قبل ما تدفع.',
             'instagram'        => '',
             'facebook'         => 'https://www.facebook.com/people/Golden-Pets/100085503206651/',
+            'points_per_10_egp' => '1',
+            'points_expiry_months' => '6',
         ];
         $ins = $pdo->prepare('INSERT INTO settings (skey, svalue) VALUES (?,?)');
         foreach ($defaults as $k => $v) {
@@ -362,6 +401,23 @@ final class Database
             loose_grams INT NOT NULL DEFAULT 0, reserved_grams INT NOT NULL DEFAULT 0,
             updated_at VARCHAR(19) NOT NULL
         )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS points_ledger (
+            id $pk, customer_id INT NOT NULL, order_id INT NULL, delta INT NOT NULL,
+            balance_after INT NOT NULL, reason VARCHAR(120) NOT NULL DEFAULT '', created_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS rewards (
+            id $pk, title VARCHAR(120) NOT NULL, type VARCHAR(20) NOT NULL DEFAULT 'fixed',
+            value DECIMAL(10,2) NOT NULL DEFAULT 0, product_id INT NULL, points_cost INT NOT NULL DEFAULT 0,
+            active INT NOT NULL DEFAULT 1, sort INT NOT NULL DEFAULT 0, created_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS reward_redemptions (
+            id $pk, reward_id INT NOT NULL, customer_id INT NOT NULL, points_spent INT NOT NULL DEFAULT 0,
+            status VARCHAR(12) NOT NULL DEFAULT 'issued', order_id INT NULL,
+            created_at VARCHAR(19) NOT NULL, used_at VARCHAR(19) NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS cart_suggestions (
+            id $pk, product_id INT NOT NULL, sort INT NOT NULL DEFAULT 0, active INT NOT NULL DEFAULT 1, created_at VARCHAR(19) NOT NULL
+        )$engine");
         $pdo->exec("CREATE TABLE IF NOT EXISTS customers (
             id $pk, phone VARCHAR(20) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL DEFAULT '',
             password_hash VARCHAR(255) NOT NULL, verified_at VARCHAR(19) NULL,
@@ -403,6 +459,7 @@ final class Database
                 'min_weight_grams'  => 'INT NOT NULL DEFAULT 0',
                 'weight_step_grams' => 'INT NOT NULL DEFAULT 0',
                 'preset_weights'    => "VARCHAR(200) NOT NULL DEFAULT ''",
+                'points_per_product' => 'INT NOT NULL DEFAULT 0',
             ],
             'product_variants' => [
                 'unit_weight_grams' => 'INT NOT NULL DEFAULT 0',
@@ -410,6 +467,9 @@ final class Database
                 'min_weight_grams'  => 'INT NOT NULL DEFAULT 0',
                 'weight_step_grams' => 'INT NOT NULL DEFAULT 0',
                 'preset_weights'    => "VARCHAR(200) NOT NULL DEFAULT ''",
+            ],
+            'customers' => [
+                'points_balance'    => 'INT NOT NULL DEFAULT 0',
             ],
             'orders' => [
                 'customer_id'       => 'INT NULL',

@@ -4,6 +4,7 @@
     <div>
       <h1>أهلًا <?= e($customer['name']) ?></h1>
       <p class="muted" dir="ltr"><?= e($customer['phone']) ?></p>
+      <p class="acct-points"><?= (int)($customer['points_balance'] ?? 0) ?> نقطة · <a href="<?= e(url('/account/rewards')) ?>">مكافآتي</a></p>
     </div>
   </div>
   <?php require __DIR__ . '/_nav.php'; ?>

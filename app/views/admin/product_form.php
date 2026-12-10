@@ -70,6 +70,13 @@
         <label class="field"><span>أوزان جاهزة (جرام، بفاصلة)</span><input type="text" name="preset_weights" dir="ltr" value="<?= e($isEdit ? ($product['preset_weights'] ?? '') : '250,500,1000,2000') ?>" placeholder="250,500,1000,2000"></label>
       </div>
 
+      <h2>نقاط الولاء</h2>
+      <p class="hint">عدد النقاط اللي العميل بيكسبها على الوحدة. سيبها ٠ عشان تتحسب بالنظام العام (١ نقطة لكل ١٠ جنيه).</p>
+      <div class="field-row">
+        <label class="field"><span>نقاط لكل وحدة</span><input type="number" name="points_per_product" min="0" step="1" value="<?= (int)($isEdit ? ($product['points_per_product'] ?? 0) : 0) ?>" placeholder="0"></label>
+        <label class="field"><span>&nbsp;</span><p class="hint">مثال: ٢٥٠ جرام بـ ٥ نقاط.</p></label>
+      </div>
+
       <h2>الأحجام / الأنواع</h2>
       <p class="hint">سيبها فاضية لو المنتج بحجم واحد.</p>
       <div class="variants-editor" id="variantsEditor">

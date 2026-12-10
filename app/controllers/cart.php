@@ -27,6 +27,7 @@ function cart_show(): void
         'subtotal' => $subtotal,
         'discount' => Cart::discount($subtotal),
         'coupon'   => Cart::coupon(),
+        'suggestions' => db_cart_suggestions(array_column($items, 'id')),
     ]);
 }
 

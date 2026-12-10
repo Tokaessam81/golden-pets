@@ -73,3 +73,29 @@
     </aside>
   <?php endif; ?>
 </section>
+
+<?php if (!empty($suggestions)): ?>
+<section class="wrap cart-suggest">
+  <div class="sec-head">
+    <h2>ناس بتشتري معاه</h2>
+    <p class="muted">ضيفهم بضغطة واحدة على السلة.</p>
+  </div>
+  <div class="sug-grid">
+    <?php foreach ($suggestions as $sp): ?>
+      <article class="sug-card">
+        <a class="sug-thumb" href="<?= e(url('/product/' . $sp['slug'])) ?>">
+          <img src="<?= e(asset('img/products/' . $sp['image'])) ?>" alt="<?= e($sp['name']) ?>" width="120" height="120" loading="lazy">
+        </a>
+        <a class="sug-name" href="<?= e(url('/product/' . $sp['slug'])) ?>"><?= e($sp['name']) ?></a>
+        <span class="sug-price"><?= e(money($sp['price'])) ?></span>
+        <form method="post" action="<?= e(url('/cart/add')) ?>">
+          <?= csrf_field() ?>
+          <input type="hidden" name="product_id" value="<?= (int)$sp['id'] ?>">
+          <input type="hidden" name="qty" value="1">
+          <button class="btn btn-sm btn-primary btn-block" type="submit">+ ضيف للسلة</button>
+        </form>
+      </article>
+    <?php endforeach; ?>
+  </div>
+</section>
+<?php endif; ?>

@@ -264,6 +264,41 @@ function account_reorder(string $id): void
     redirect('/cart');
 }
 
+function account_rewards(): void
+{
+    $c = account_require();
+    $balance = Points::balance((int)$c['id']);
+    $rewards = Points::rewards(true);
+    $affordable = [];
+    $short = [];
+    foreach ($rewards as $r) {
+        if ((int)$r['points_cost'] <= $balance) {
+            $affordable[] = $r;
+        } else {
+            $short[] = $r;
+        }
+    }
+    view('account/rewards', [
+        'title'       => 'مكافآتي | ' . setting('shop_name'),
+        'customer'    => $c,
+        'balance'     => $balance,
+        'affordable'  => $affordable,
+        'short'       => $short,
+        'ledger'      => Points::ledger((int)$c['id'], 20),
+        'redemptions' => Points::redemptions((int)$c['id']),
+        'perEgp'      => Points::perEgp(),
+    ]);
+}
+
+function account_redeem(): void
+{
+    csrf_check();
+    $c = account_require();
+    $res = Points::redeem((int)$c['id'], (int)($_POST['reward_id'] ?? 0));
+    flash($res['ok'] ? 'success' : 'error', $res['ok'] ? 'المكافأة اتسجلت! هتتخصم أوتوماتيك عند الدفع.' : $res['error']);
+    redirect('/account/rewards');
+}
+
 function account_addresses(): void
 {
     $c = account_require();

@@ -14,7 +14,9 @@ function checkout_show(): void
         $subtotal += $it['total'];
     }
     $customer = Customer::current();
+    $redemption = $customer ? Points::applicable((int)$customer['id'], $items, $subtotal) : null;
     view('checkout', [
+        'redemption'   => $redemption,
         'customer'     => $customer,
         'addresses'    => $customer ? Customer::addresses((int)$customer['id']) : [],
         'title'        => 'إتمام الطلب | ' . setting('shop_name'),
@@ -98,11 +100,20 @@ function checkout_place(): void
     }
 
     if ($customer) {
+        $redemption = Points::applicable((int)$customer['id'], $items, array_sum(array_column($items, 'total')));
+        if ($redemption) {
+            $data['reward_discount'] = (float)$redemption['amount'];
+            $data['reward_title'] = (string)$redemption['title'];
+            $data['redemption_id'] = (int)$redemption['redemption_id'];
+        }
         $data['customer_id'] = (int)$customer['id'];
         $data['address_id'] = $saved ? (int)$saved['id'] : null;
         $data['address_label'] = $saved ? (string)($saved['label'] ?: '') : '';
     }
     $order = db_create_order($data, $items);
+    if (!empty($data['redemption_id'])) {
+        Points::markUsed((int)$data['redemption_id'], (int)$order['id']);
+    }
     $_SESSION['last_order'] = $order['code'];
     Cart::clear();
     clear_old();

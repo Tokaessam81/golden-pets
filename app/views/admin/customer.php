@@ -14,6 +14,25 @@
     <a class="btn btn-sm btn-ghost" target="_blank" rel="noopener" href="https://wa.me/2<?= e(ltrim((string)$customer['phone'], '0')) ?>">واتساب العميل</a>
   </section>
   <section class="adm-card">
+    <h2>نقاط الولاء</h2>
+    <p class="points-big"><?= (int)($points ?? 0) ?> <small>نقطة</small></p>
+    <?php if (!empty($ledger)): ?>
+      <ul class="points-ledger">
+        <?php foreach ($ledger as $l): ?>
+          <li><span><?= e($l['reason']) ?></span><b class="<?= (int)$l['delta'] >= 0 ? 'is-plus' : 'is-minus' ?>"><?= (int)$l['delta'] > 0 ? '+' : '' ?><?= (int)$l['delta'] ?></b><small><?= (int)$l['balance_after'] ?></small></li>
+        <?php endforeach; ?>
+      </ul>
+    <?php else: ?><p class="muted">مفيش حركات نقاط.</p><?php endif; ?>
+    <?php if (!empty($redemptions)): ?>
+      <h3>مكافآت مستبدلة</h3>
+      <ul class="adm-simple-list">
+        <?php foreach ($redemptions as $rd): ?>
+          <li><b><?= e($rd['title']) ?></b> <small><?= e($rd['status']) ?></small></li>
+        <?php endforeach; ?>
+      </ul>
+    <?php endif; ?>
+  </section>
+  <section class="adm-card">
     <h2>العناوين (<?= count($addresses) ?>)</h2>
     <?php if (!$addresses): ?><p class="muted">مفيش عناوين محفوظة.</p><?php endif; ?>
     <ul class="adm-simple-list">

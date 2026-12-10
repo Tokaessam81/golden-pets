@@ -150,6 +150,9 @@ function db_create_order(array $in, array $items): array
                 $code = '';
             }
         }
+        if (!empty($in['reward_discount'])) {
+            $discount = round($discount + min((float)$in['reward_discount'], max(0, $subtotal - $discount)), 2);
+        }
         $total = max(0, round($subtotal + $delivery - $discount, 2));
         $now = date('Y-m-d H:i:s');
         $orderCode = order_code();
@@ -267,6 +270,29 @@ function db_order_items(int $orderId): array
     return $st->fetchAll();
 }
 
+/** منتجات الأبسيل اللي الأدمن اختارها للسلة. */
+function db_cart_suggestions(array $excludeIds = [], int $limit = 4): array
+{
+    $pdo = Database::pdo();
+    $rows = $pdo->query('SELECT s.product_id FROM cart_suggestions s WHERE s.active = 1 ORDER BY s.sort ASC, s.id DESC LIMIT 20')->fetchAll(PDO::FETCH_COLUMN);
+    $out = [];
+    foreach ($rows as $pid) {
+        $pid = (int)$pid;
+        if (in_array($pid, $excludeIds, true)) {
+            continue;
+        }
+        $p = db_product_by_id($pid);
+        if (!$p || (int)$p['active'] !== 1) {
+            continue;
+        }
+        $out[] = $p;
+        if (count($out) >= $limit) {
+            break;
+        }
+    }
+    return $out;
+}
+
 function db_order_history(int $orderId): array
 {
     $st = Database::pdo()->prepare('SELECT * FROM order_history WHERE order_id = ? ORDER BY id');
@@ -314,6 +340,20 @@ function db_set_status(int $orderId, string $status, string $note = ''): void
             ->execute([$orderId, $status, mb_substr($note, 0, 200), date('Y-m-d H:i:s')]);
         if ($status === 'confirmed') {
             Inventory::commitOrder($pdo, $orderId);
+            // نقاط الولاء بتتحسب مرة واحدة عند أول تأكيد
+            $st = $pdo->prepare('SELECT customer_id FROM orders WHERE id = ?');
+            $st->execute([$orderId]);
+            $cid = (int)($st->fetchColumn() ?: 0);
+            if ($cid > 0) {
+                $chk = $pdo->prepare("SELECT COUNT(*) FROM points_ledger WHERE order_id = ? AND delta > 0");
+                $chk->execute([$orderId]);
+                if ((int)$chk->fetchColumn() === 0) {
+                    $pts = Points::pointsForOrder($orderId);
+                    if ($pts > 0) {
+                        Points::earn($cid, $pts, 'نقاط طلب رقم ' . $orderId, $orderId);
+                    }
+                }
+            }
         } elseif ($status === 'cancelled') {
             Inventory::releaseOrder($pdo, $orderId, 'إلغاء الطلب');
         }
