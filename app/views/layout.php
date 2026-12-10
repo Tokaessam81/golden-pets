@@ -9,7 +9,11 @@
 <meta property="og:title" content="<?= e($title ?? setting('shop_name')) ?>">
 <meta property="og:description" content="<?= e(setting('tagline')) ?>">
 <meta property="og:type" content="website">
-<link rel="icon" href="<?= e(asset('img/favicon.svg')) ?>" type="image/svg+xml">
+<link rel="icon" href="<?= e(asset('img/favicon-32.png')) ?>" sizes="32x32" type="image/png">
+<link rel="icon" href="<?= e(asset('img/favicon-16.png')) ?>" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="<?= e(asset('img/apple-touch-icon.png')) ?>">
+<link rel="icon" href="<?= e(asset('img/logo-192.png')) ?>" sizes="192x192" type="image/png">
+<meta name="theme-color" content="#F2B31F">
 <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
 </head>
 <body>
@@ -21,12 +25,7 @@
   <div class="wrap head-inner">
     <a class="brand" href="<?= e(url('/')) ?>" aria-label="<?= e(setting('shop_name')) ?>">
       <span class="brand-badge">
-        <svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">
-          <circle cx="24" cy="24" r="22" fill="#F5B233"/>
-          <ellipse cx="24" cy="31" rx="9" ry="7.5" fill="#14261F"/>
-          <circle cx="13.5" cy="20" r="4.2" fill="#14261F"/><circle cx="20" cy="14.5" r="4.4" fill="#14261F"/>
-          <circle cx="28" cy="14.5" r="4.4" fill="#14261F"/><circle cx="34.5" cy="20" r="4.2" fill="#14261F"/>
-        </svg>
+        <img src="<?= e(asset('img/logo.png')) ?>" alt="" width="46" height="46" class="brand-logo">
       </span>
       <span class="brand-txt"><b><?= e(setting('shop_name')) ?></b><small><?= e(setting('shop_name_en')) ?></small></span>
     </a>
@@ -67,7 +66,7 @@
     <div class="foot-brand">
       <div class="brand brand-foot">
         <span class="brand-badge">
-          <svg viewBox="0 0 48 48" width="36" height="36" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#F5B233"/><ellipse cx="24" cy="31" rx="9" ry="7.5" fill="#14261F"/><circle cx="13.5" cy="20" r="4.2" fill="#14261F"/><circle cx="20" cy="14.5" r="4.4" fill="#14261F"/><circle cx="28" cy="14.5" r="4.4" fill="#14261F"/><circle cx="34.5" cy="20" r="4.2" fill="#14261F"/></svg>
+          <img src="<?= e(asset('img/logo.png')) ?>" alt="" width="42" height="42" class="brand-logo">
         </span>
         <span class="brand-txt"><b><?= e(setting('shop_name')) ?></b><small><?= e(setting('shop_name_en')) ?></small></span>
       </div>

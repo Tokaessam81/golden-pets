@@ -3,7 +3,7 @@
   <form class="login-card" method="post" action="<?= e(url('/admin/login')) ?>">
     <?= csrf_field() ?>
     <div class="login-brand">
-      <svg viewBox="0 0 48 48" width="46" height="46"><circle cx="24" cy="24" r="22" fill="#F5B233"/><ellipse cx="24" cy="31" rx="9" ry="7.5" fill="#14261F"/><circle cx="13.5" cy="20" r="4.2" fill="#14261F"/><circle cx="20" cy="14.5" r="4.4" fill="#14261F"/><circle cx="28" cy="14.5" r="4.4" fill="#14261F"/><circle cx="34.5" cy="20" r="4.2" fill="#14261F"/></svg>
+      <img src="<?= e(asset('img/logo.png')) ?>" alt="" width="76" height="76" class="login-logo">
       <h1><?= e(setting('shop_name')) ?></h1>
       <p>لوحة تحكم المحل</p>
     </div>

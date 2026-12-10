@@ -5,14 +5,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title ?? 'لوحة التحكم') ?></title>
-<link rel="icon" href="<?= e(asset('img/favicon.svg')) ?>" type="image/svg+xml">
+<link rel="icon" href="<?= e(asset('img/favicon-32.png')) ?>" sizes="32x32" type="image/png">
+<link rel="icon" href="<?= e(asset('img/favicon-16.png')) ?>" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="<?= e(asset('img/apple-touch-icon.png')) ?>">
+<link rel="icon" href="<?= e(asset('img/logo-192.png')) ?>" sizes="192x192" type="image/png">
+<meta name="theme-color" content="#F2B31F">
 <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
 <link rel="stylesheet" href="<?= e(asset('css/admin.css')) ?>">
 </head>
 <body class="admin-body">
 <aside class="adm-side">
   <a class="adm-brand" href="<?= e(url('/admin')) ?>">
-    <svg viewBox="0 0 48 48" width="34" height="34"><circle cx="24" cy="24" r="22" fill="#F5B233"/><ellipse cx="24" cy="31" rx="9" ry="7.5" fill="#14261F"/><circle cx="13.5" cy="20" r="4.2" fill="#14261F"/><circle cx="20" cy="14.5" r="4.4" fill="#14261F"/><circle cx="28" cy="14.5" r="4.4" fill="#14261F"/><circle cx="34.5" cy="20" r="4.2" fill="#14261F"/></svg>
+    <img src="<?= e(asset('img/logo.png')) ?>" alt="" width="36" height="36" class="adm-logo">
     <span><b><?= e(setting('shop_name')) ?></b><small>لوحة التحكم</small></span>
   </a>
   <nav class="adm-nav">
