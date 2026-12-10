@@ -584,3 +584,14 @@ button{font-family:inherit}
   .sug-card{padding:10px}
   .rewards-hero b{font-size:30px}
 }
+
+/* ===== Homepage banners ===== */
+.home-banners{display:grid;gap:14px;margin-top:22px}
+.home-banner{position:relative;display:block;border-radius:20px;overflow:hidden;min-height:150px;background:var(--soft);text-decoration:none}
+.home-banner img{width:100%;height:100%;object-fit:cover;display:block;max-height:260px}
+.home-banner .hb-copy{position:absolute;inset:auto 0 0 0;padding:16px 18px;background:linear-gradient(to top,rgba(12,22,15,.78),rgba(12,22,15,0));color:#fff;display:grid;gap:4px}
+.home-banner .hb-copy b{font-size:18px}
+.home-banner .hb-copy small{font-size:13px;opacity:.9}
+.home-banner .hb-cta{font-size:13px;font-weight:800;color:#f5d68a;margin-top:2px}
+@media (max-width:520px){ .home-banner img{max-height:190px} }
+.badge-offer{background:linear-gradient(135deg,#c8402f,#e2622d);color:#fff}

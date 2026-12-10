@@ -52,11 +52,11 @@
     <aside class="cart-summary">
       <h3>ملخص الطلب</h3>
       <div class="sum-row"><span>المجموع</span><b><?= e(money($subtotal)) ?></b></div>
-      <?php if ($discount > 0): ?>
-        <div class="sum-row discount"><span>خصم <?= e($coupon['code'] ?? '') ?></span><b>-<?= e(money($discount)) ?></b></div>
-      <?php endif; ?>
+      <?php foreach (($offers['lines'] ?? []) as $ln): ?>
+        <div class="sum-row discount"><span><?= e($ln['title']) ?><?= ($ln['kind'] ?? '') === 'coupon' ? ' (' . e($ln['code'] ?? '') . ')' : '' ?></span><b>-<?= e(money($ln['amount'])) ?></b></div>
+      <?php endforeach; ?>
       <div class="sum-row"><span>التوصيل</span><b class="muted">بيتحسب في صفحة الدفع</b></div>
-      <div class="sum-row total"><span>الإجمالي قبل التوصيل</span><b><?= e(money($subtotal - $discount)) ?></b></div>
+      <div class="sum-row total"><span>الإجمالي قبل التوصيل</span><b><?= e(money($subtotal - ($offers['total'] ?? 0))) ?></b></div>
 
       <form method="post" action="<?= e(url('/cart/coupon')) ?>" class="coupon-form">
         <?= csrf_field() ?>

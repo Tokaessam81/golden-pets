@@ -385,6 +385,7 @@ final class Database
                 $cins2->execute($c);
             }
         }
+        self::upgrade();
     }
 
     /** ترقية إضافية: أعمدة جديدة وجداول المخزون بالوزن — من غير ما تلمس البيانات القديمة. */
@@ -418,6 +419,28 @@ final class Database
         $pdo->exec("CREATE TABLE IF NOT EXISTS cart_suggestions (
             id $pk, product_id INT NOT NULL, sort INT NOT NULL DEFAULT 0, active INT NOT NULL DEFAULT 1, created_at VARCHAR(19) NOT NULL
         )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS discounts (
+            id $pk, title VARCHAR(120) NOT NULL DEFAULT '', type VARCHAR(20) NOT NULL DEFAULT 'cart_total',
+            value_type VARCHAR(10) NOT NULL DEFAULT 'percent', value DECIMAL(10,2) NOT NULL DEFAULT 0,
+            min_total DECIMAL(10,2) NOT NULL DEFAULT 0, starts_at VARCHAR(19) NULL, ends_at VARCHAR(19) NULL,
+            active INT NOT NULL DEFAULT 1, stackable INT NOT NULL DEFAULT 0, priority INT NOT NULL DEFAULT 0,
+            coupon_code VARCHAR(40) NULL, max_uses INT NOT NULL DEFAULT 0, uses INT NOT NULL DEFAULT 0,
+            created_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS discount_targets (
+            id $pk, discount_id INT NOT NULL, target_type VARCHAR(12) NOT NULL DEFAULT 'product',
+            target_id INT NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS banners (
+            id $pk, title VARCHAR(160) NOT NULL DEFAULT '', subtitle VARCHAR(300) NOT NULL DEFAULT '',
+            image VARCHAR(200) NOT NULL DEFAULT '', link VARCHAR(200) NOT NULL DEFAULT '',
+            cta VARCHAR(60) NOT NULL DEFAULT '', active INT NOT NULL DEFAULT 1, sort INT NOT NULL DEFAULT 0,
+            created_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS homepage_sections (
+            id $pk, skey VARCHAR(40) NOT NULL UNIQUE, title VARCHAR(160) NOT NULL DEFAULT '',
+            subtitle VARCHAR(300) NOT NULL DEFAULT '', active INT NOT NULL DEFAULT 1, sort INT NOT NULL DEFAULT 0
+        )$engine");
         $pdo->exec("CREATE TABLE IF NOT EXISTS customers (
             id $pk, phone VARCHAR(20) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL DEFAULT '',
             password_hash VARCHAR(255) NOT NULL, verified_at VARCHAR(19) NULL,
@@ -449,6 +472,56 @@ final class Database
             $pdo->exec('CREATE INDEX IF NOT EXISTS idx_movements_product ON stock_movements (product_id)');
         } catch (Throwable $e) {
             // الفهرس موجود
+        }
+
+        // أقسام الصفحة الرئيسية الافتراضية (نفس الشكل الحالي) + ترحيل الكوبونات لمحرك العروض
+        try {
+            $sections = [
+                ['hero',       'كل حاجة بتاعتك وبتاعة صحابك اللي فروهم', 'أكل مختار بعناية، مستلزمات أصلية، ونصيحة من ناس بتربي حيوانات فعلًا. اطلب وادفع كاش لما تستلم.'],
+                ['categories', 'بتدور على حاجة لمين؟', 'اختار نوع صاحبك اللي فرو ووصلنا للحاجات المناسبة.'],
+                ['featured',   'حاجات الكل بياخدها', 'أكثر المنتجات اللي بيطلبها عملاؤنا كل أسبوع.'],
+                ['deals',      'أسعار أقل، ونفس الجودة', 'عروض مختارة على حاجات بتتطلب دايمًا.'],
+                ['trust',      'مش بس محل، ده حد بيفهم في اللي بتربيه', 'بنختار الأكل والمستلزمات بعناية، ونساعدك تختار الصح.'],
+                ['gallery',    'حاجات بتفرّح صحابنا', 'صور من عملائنا وحيواناتهم.'],
+                ['faq',        'محتاج تعرف حاجة؟', 'أشهر الأسئلة اللي بتوصلنا.'],
+                ['cta',        'مش عارف تختار إيه لصاحبك اللي فرو؟', 'كلّمنا على واتساب وهنساعدك تختار.'],
+            ];
+            $cnt = (int)$pdo->query('SELECT COUNT(*) FROM homepage_sections')->fetchColumn();
+            if ($cnt === 0) {
+                $ins = $pdo->prepare('INSERT INTO homepage_sections (skey, title, subtitle, active, sort) VALUES (?,?,?,1,?)');
+                foreach ($sections as $i => $row) {
+                    $ins->execute([$row[0], $row[1], $row[2], $i]);
+                }
+            }
+        } catch (Throwable $e) {
+            // الجدول لسه ما اتعملش
+        }
+        try {
+            $has = $pdo->query("SELECT COUNT(*) FROM coupons")->fetchColumn();
+            if ((int)$has > 0) {
+                $rows = $pdo->query('SELECT * FROM coupons')->fetchAll();
+                $chk = $pdo->prepare('SELECT COUNT(*) FROM discounts WHERE coupon_code = ?');
+                $ins = $pdo->prepare("INSERT INTO discounts (title, type, value_type, value, min_total, starts_at, ends_at, active, stackable, priority, coupon_code, max_uses, uses, created_at) VALUES (?,?,?,?,?,?,?,?,0,0,?,?,?,?)");
+                foreach ($rows as $c) {
+                    $chk->execute([$c['code']]);
+                    if ((int)$chk->fetchColumn() > 0) {
+                        continue;
+                    }
+                    $ins->execute([
+                        'كوبون ' . $c['code'], 'cart_total', $c['type'] === 'percent' ? 'percent' : 'fixed',
+                        (float)$c['value'], (float)$c['min_total'], null, $c['expires_at'] ?: null,
+                        (int)$c['active'], $c['code'], (int)$c['max_uses'], (int)$c['uses'], date('Y-m-d H:i:s'),
+                    ]);
+                }
+            }
+        } catch (Throwable $e) {
+            // مفيش كوبونات أو الجدول لسه ما اتعملش
+        }
+        try {
+            $pdo->exec('CREATE INDEX IF NOT EXISTS idx_discount_targets ON discount_targets (discount_id)');
+            $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_discount_coupon ON discounts (coupon_code)');
+        } catch (Throwable $e) {
+            // الفهارس موجودة
         }
 
         $add = [

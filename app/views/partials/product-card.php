@@ -1,8 +1,16 @@
-<?php /** @var array $p */ $discount = $p['old_price'] && $p['old_price'] > $p['price'] ? round((1 - $p['price'] / $p['old_price']) * 100) : 0; ?>
+<?php /** @var array $p */
+$discount = $p['old_price'] && $p['old_price'] > $p['price'] ? round((1 - $p['price'] / $p['old_price']) * 100) : 0;
+$offerBadge = $badges[$p['id']] ?? null;
+$offerLabel = '';
+if ($offerBadge) {
+    $offerLabel = isset($offerBadge['percent']) ? 'عرض -' . rtrim(rtrim(number_format((float)$offerBadge['percent'], 0), '.'), '.') . '%' : 'عرض -' . money($offerBadge['fixed'] ?? 0);
+}
+?>
 <article class="pcard reveal">
   <a class="pcard-media" href="<?= e(url('/product/' . $p['slug'])) ?>">
     <img src="<?= e(asset('img/products/' . $p['image'])) ?>" alt="<?= e($p['name']) ?>" loading="lazy" width="300" height="300">
-    <?php if ($p['badge'] !== ''): ?><span class="badge"><?= e($p['badge']) ?></span><?php endif; ?>
+    <?php if ($offerLabel !== ''): ?><span class="badge badge-offer"><?= e($offerLabel) ?></span>
+    <?php elseif ($p['badge'] !== ''): ?><span class="badge"><?= e($p['badge']) ?></span><?php endif; ?>
     <?php if ((int)$p['stock'] <= 0): ?><span class="badge badge-out">خلص</span><?php endif; ?>
   </a>
   <div class="pcard-body">

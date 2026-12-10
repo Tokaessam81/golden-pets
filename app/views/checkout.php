@@ -100,12 +100,14 @@
       <?php endforeach; ?>
     </ul>
     <div class="sum-row"><span>المجموع</span><b><?= e(money($subtotal)) ?></b></div>
-    <?php if ($discount > 0): ?><div class="sum-row discount"><span>خصم <?= e($coupon['code'] ?? '') ?></span><b>-<?= e(money($discount)) ?></b></div><?php endif; ?>
+    <?php foreach (($offers['lines'] ?? []) as $ln): ?>
+      <div class="sum-row discount"><span><?= e($ln['title']) ?><?= ($ln['kind'] ?? '') === 'coupon' ? ' (' . e($ln['code'] ?? '') . ')' : '' ?></span><b>-<?= e(money($ln['amount'])) ?></b></div>
+    <?php endforeach; ?>
     <?php if (!empty($redemption)): ?>
       <div class="sum-row discount"><span>مكافأة: <?= e($redemption['title']) ?></span><b>-<?= e(money($redemption['amount'])) ?></b></div>
     <?php endif; ?>
     <div class="sum-row"><span>التوصيل</span><b>بيتحسب بعد ما تختار المحافظة</b></div>
-    <div class="sum-row total"><span>الإجمالي</span><b><?= e(money($subtotal - $discount - (!empty($redemption) ? (float)$redemption['amount'] : 0))) ?> + التوصيل</b></div>
+    <div class="sum-row total"><span>الإجمالي</span><b><?= e(money($subtotal - ($offers['total'] ?? 0) - (!empty($redemption) ? (float)$redemption['amount'] : 0))) ?> + التوصيل</b></div>
     <div class="delivery-note">
       <b>مصاريف التوصيل</b>
       <ul>

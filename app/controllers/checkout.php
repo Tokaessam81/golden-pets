@@ -22,6 +22,7 @@ function checkout_show(): void
         'title'        => 'إتمام الطلب | ' . setting('shop_name'),
         'items'        => $items,
         'subtotal'     => $subtotal,
+        'offers'       => Cart::offers(),
         'discount'     => Cart::discount($subtotal),
         'coupon'       => Cart::coupon(),
         'governorates' => GOVERNORATES,
@@ -97,6 +98,13 @@ function checkout_place(): void
         remember_old($data);
         flash('error', $stockError);
         redirect('/cart');
+    }
+
+    // خصومات العروض التلقائية بتتحسب هنا تاني قبل الحفظ (مش بنثق في الفورم)
+    $autoOffers = Offers::forCart($items, array_sum(array_column($items, 'total')), $customer, null);
+    if ($autoOffers['total'] > 0) {
+        $data['auto_discount'] = (float)$autoOffers['total'];
+        $data['auto_titles'] = implode(' + ', array_map(fn($l) => $l['title'], $autoOffers['lines']));
     }
 
     if ($customer) {

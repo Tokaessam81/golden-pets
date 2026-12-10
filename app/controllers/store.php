@@ -13,6 +13,9 @@ function store_home(): void
         'newest'   => $newest,
         'deals'    => $deals,
         'cats'     => $cats,
+        'sections' => db_home_sections(true),
+        'banners'  => db_banners(true),
+        'badges'   => Offers::badges(Customer::current()),
     ]);
 }
 
@@ -30,6 +33,7 @@ function store_shop(): void
         'active'   => $cat,
         'q'        => $q,
         'sort'     => $sort,
+        'badges'   => Offers::badges(Customer::current()),
     ]);
 }
 
@@ -44,6 +48,7 @@ function store_product(string $slug): void
     view('product', [
         'title'    => $product['name'] . ' | ' . setting('shop_name'),
         'product'  => $product,
+        'badges'   => Offers::badges(Customer::current()),
         'variants' => db_variants((int)$product['id']),
         'inv'      => Inventory::row(Database::pdo(), (int)$product['id'], null),
         'related'  => db_related((int)$product['category_id'], (int)$product['id'], 4),

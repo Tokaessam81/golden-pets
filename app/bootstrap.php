@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 define('BASE_PATH', dirname(__DIR__));
-define('APP_VERSION', '1.5.0');
+define('APP_VERSION', '1.6.0');
 
 require BASE_PATH . '/app/helpers.php';
 
@@ -37,6 +37,7 @@ require BASE_PATH . '/app/SmsGateway.php';
 require BASE_PATH . '/app/Otp.php';
 require BASE_PATH . '/app/Customer.php';
 require BASE_PATH . '/app/Points.php';
+require BASE_PATH . '/app/Offers.php';
 require BASE_PATH . '/app/Cart.php';
 
 set_exception_handler(function (Throwable $e) {

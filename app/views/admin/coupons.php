@@ -6,9 +6,9 @@
       <tbody>
       <?php foreach ($items as $c): ?>
         <tr>
-          <td dir="ltr"><b><?= e($c['code']) ?></b></td>
-          <td><?= $c['type'] === 'percent' ? 'نسبة' : 'مبلغ ثابت' ?></td>
-          <td><?= $c['type'] === 'percent' ? (float)$c['value'] . '%' : e(money($c['value'])) ?></td>
+          <td dir="ltr"><b><?= e($c['coupon_code']) ?></b></td>
+          <td><?= $c['value_type'] === 'percent' ? 'نسبة' : 'مبلغ ثابت' ?></td>
+          <td><?= $c['value_type'] === 'percent' ? (float)$c['value'] . '%' : e(money($c['value'])) ?></td>
           <td><?= e(money($c['min_total'])) ?></td>
           <td><?= (int)$c['uses'] ?><?= (int)$c['max_uses'] > 0 ? ' / ' . (int)$c['max_uses'] : '' ?></td>
           <td><?= (int)$c['active'] === 1 ? '<span class="status-pill st-delivered">مفعّل</span>' : '<span class="status-pill st-cancelled">موقوف</span>' ?></td>

@@ -30,7 +30,7 @@ final class Cart
         } else {
             $prev = $bag[$key] ?? null;
             $was = is_array($prev) ? (int)$prev['qty'] : (int)$prev;
-            $bag[$key] = ['mode' => 'sealed', 'qty' => min(20, max(1, $was) + max(1, min(20, $qty))), 'grams' => 0];
+            $bag[$key] = ['mode' => 'sealed', 'qty' => min(20, max(0, $was) + max(1, min(20, $qty))), 'grams' => 0];
         }
         self::save($bag);
     }
@@ -171,6 +171,19 @@ final class Cart
         }
         $c = db_coupon((string)$code);
         return $c ?: null;
+    }
+
+    /** كل الخصومات الفعلية على السلة (تلقائية + كوبون) من محرك العروض. */
+    public static function offers(): array
+    {
+        $items = self::items();
+        $subtotal = 0.0;
+        foreach ($items as $it) {
+            $subtotal += (float)$it['total'];
+        }
+        $code = isset($_SESSION['coupon']) ? (string)$_SESSION['coupon'] : null;
+        $customer = class_exists('Customer') ? Customer::current() : null;
+        return Offers::forCart($items, $subtotal, $customer, $code);
     }
 
     public static function discount(float $subtotal): float

@@ -25,6 +25,7 @@ function cart_show(): void
         'title'    => 'سلة الطلبات | ' . setting('shop_name'),
         'items'    => $items,
         'subtotal' => $subtotal,
+        'offers'   => Cart::offers(),
         'discount' => Cart::discount($subtotal),
         'coupon'   => Cart::coupon(),
         'suggestions' => db_cart_suggestions(array_column($items, 'id')),

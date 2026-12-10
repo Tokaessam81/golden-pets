@@ -187,7 +187,8 @@ function admin_upload_image(string $field): ?string
         throw new RuntimeException('مسموح JPG أو PNG أو WEBP بس.');
     }
     $name = 'up-' . date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.' . $allowed[$info[2]];
-    $dir = BASE_PATH . '/public/assets/img/uploads';
+    // المسار اللي بيتقدّم فعليًا: محليًا public/assets، وعلى الاستضافة assets
+    $dir = is_dir(BASE_PATH . '/public/assets/img') ? BASE_PATH . '/public/assets/img/uploads' : BASE_PATH . '/assets/img/uploads';
     if (!is_dir($dir)) {
         mkdir($dir, 0775, true);
     }
@@ -391,7 +392,7 @@ function admin_coupons(): void
     Auth::require();
     view('admin/coupons', [
         'title' => 'الكوبونات | ' . setting('shop_name'),
-        'items' => Database::pdo()->query('SELECT * FROM coupons ORDER BY id DESC')->fetchAll(),
+        'items' => Database::pdo()->query("SELECT * FROM discounts WHERE coupon_code IS NOT NULL AND coupon_code <> '' ORDER BY id DESC")->fetchAll(),
     ], 'admin');
 }
 
@@ -407,16 +408,19 @@ function admin_coupon_save(): void
         flash('error', 'بيانات الكوبون مش صح.');
         redirect('/admin/coupons');
     }
-    $pdo = Database::pdo();
-    $args = [$code, $type, $value, (float)($_POST['min_total'] ?? 0), (int)($_POST['max_uses'] ?? 0), isset($_POST['active']) ? 1 : 0, trim((string)($_POST['expires_at'] ?? '')) ?: null];
-    if ($id > 0) {
-        $pdo->prepare('UPDATE coupons SET code = ?, type = ?, value = ?, min_total = ?, max_uses = ?, active = ?, expires_at = ? WHERE id = ?')
-            ->execute([...$args, $id]);
-    } else {
-        $pdo->prepare('INSERT INTO coupons (code, type, value, min_total, max_uses, active, expires_at) VALUES (?,?,?,?,?,?,?)')
-            ->execute($args);
-    }
-    flash('success', 'الكوبون اتحفظ.');
+    $res = Offers::save([
+        'id'          => $id,
+        'title'       => 'كوبون ' . $code,
+        'type'        => 'cart_total',
+        'value_type'  => $type,
+        'value'       => $value,
+        'min_total'   => (float)($_POST['min_total'] ?? 0),
+        'max_uses'    => (int)($_POST['max_uses'] ?? 0),
+        'ends_at'     => trim((string)($_POST['expires_at'] ?? '')) ?: null,
+        'active'      => isset($_POST['active']) ? 1 : 0,
+        'coupon_code' => $code,
+    ]);
+    flash($res['ok'] ? 'success' : 'error', $res['ok'] ? 'الكوبون اتحفظ.' : $res['error']);
     redirect('/admin/coupons');
 }
 
@@ -424,7 +428,7 @@ function admin_coupon_delete(string $id): void
 {
     Auth::require();
     csrf_check();
-    Database::pdo()->prepare('DELETE FROM coupons WHERE id = ?')->execute([(int)$id]);
+    Offers::delete((int)$id);
     flash('success', 'الكوبون اتشال.');
     redirect('/admin/coupons');
 }
@@ -563,6 +567,165 @@ function admin_suggestion_delete(string $id): void
     Database::pdo()->prepare('DELETE FROM cart_suggestions WHERE id = ?')->execute([(int)$id]);
     flash('success', 'المنتج اتشال من الأبسيل.');
     redirect('/admin/suggestions');
+}
+
+function admin_offers(): void
+{
+    Auth::require();
+    view('admin/offers', [
+        'title'    => 'العروض والخصومات | ' . setting('shop_name'),
+        'offers'   => Offers::all(false),
+        'products' => db_products(['per' => 200])['items'],
+        'cats'     => db_categories(),
+        'edit'     => isset($_GET['edit']) ? Offers::find((int)$_GET['edit']) : null,
+        'types'    => Offers::TYPES,
+    ], 'admin');
+}
+
+function admin_offer_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $res = Offers::save([
+        'id'          => (int)($_POST['id'] ?? 0),
+        'title'       => (string)($_POST['title'] ?? ''),
+        'type'        => (string)($_POST['type'] ?? 'cart_total'),
+        'value_type'  => (string)($_POST['value_type'] ?? 'percent'),
+        'value'       => (float)($_POST['value'] ?? 0),
+        'min_total'   => (float)($_POST['min_total'] ?? 0),
+        'starts_at'   => trim((string)($_POST['starts_at'] ?? '')) ? str_replace('T', ' ', (string)$_POST['starts_at']) . ':00' : '',
+        'ends_at'     => trim((string)($_POST['ends_at'] ?? '')) ? str_replace('T', ' ', (string)$_POST['ends_at']) . ':00' : '',
+        'active'      => isset($_POST['active']) ? 1 : 0,
+        'stackable'   => isset($_POST['stackable']) ? 1 : 0,
+        'priority'    => (int)($_POST['priority'] ?? 0),
+        'targets'     => ($_POST['type'] ?? '') === 'product'
+            ? (array)($_POST['targets_p'] ?? [])
+            : (($_POST['type'] ?? '') === 'category' ? (array)($_POST['targets_c'] ?? []) : []),
+    ]);
+    flash($res['ok'] ? 'success' : 'error', $res['ok'] ? 'العرض اتحفظ.' : $res['error']);
+    redirect('/admin/offers');
+}
+
+function admin_offer_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Offers::delete((int)$id);
+    flash('success', 'العرض اتشال.');
+    redirect('/admin/offers');
+}
+
+function admin_banners(): void
+{
+    Auth::require();
+    view('admin/banners', [
+        'title'   => 'بانرات الرئيسية | ' . setting('shop_name'),
+        'banners' => db_banners(false),
+        'edit'    => isset($_GET['edit']) ? db_banner((int)$_GET['edit']) : null,
+    ], 'admin');
+}
+
+function admin_banner_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $id = (int)($_POST['id'] ?? 0);
+    $title = trim((string)($_POST['title'] ?? ''));
+    if ($title === '') {
+        flash('error', 'اكتب عنوان البانر.');
+        redirect('/admin/banners');
+    }
+    $image = (string)($_POST['existing_image'] ?? '');
+    try {
+        $up = admin_upload_image('image');
+        if ($up !== null) {
+            $image = $up;
+        }
+    } catch (RuntimeException $ex) {
+        flash('error', $ex->getMessage());
+        redirect('/admin/banners');
+    }
+    if ($image === '') {
+        flash('error', 'ارفع صورة للبانر.');
+        redirect('/admin/banners');
+    }
+    $fields = [
+        'title' => $title,
+        'subtitle' => trim((string)($_POST['subtitle'] ?? '')),
+        'image' => $image,
+        'link' => trim((string)($_POST['link'] ?? '')),
+        'cta' => trim((string)($_POST['cta'] ?? '')),
+        'active' => isset($_POST['active']) ? 1 : 0,
+        'sort' => (int)($_POST['sort'] ?? 0),
+    ];
+    $pdo = Database::pdo();
+    if ($id > 0) {
+        $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($fields)));
+        $pdo->prepare("UPDATE banners SET $set WHERE id = ?")->execute([...array_values($fields), $id]);
+    } else {
+        $fields['created_at'] = date('Y-m-d H:i:s');
+        $cols = implode(', ', array_keys($fields));
+        $ph = implode(', ', array_fill(0, count($fields), '?'));
+        $pdo->prepare("INSERT INTO banners ($cols) VALUES ($ph)")->execute(array_values($fields));
+    }
+    flash('success', 'البانر اتحفظ.');
+    redirect('/admin/banners');
+}
+
+function admin_banner_delete(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Database::pdo()->prepare('DELETE FROM banners WHERE id = ?')->execute([(int)$id]);
+    flash('success', 'البانر اتشال.');
+    redirect('/admin/banners');
+}
+
+function admin_homepage(): void
+{
+    Auth::require();
+    view('admin/homepage', [
+        'title'    => 'الصفحة الرئيسية | ' . setting('shop_name'),
+        'sections' => db_home_sections(false),
+        'labels'   => [
+            'hero' => 'الهيدر الرئيسي', 'categories' => 'الأقسام', 'featured' => 'منتجات مميزة',
+            'deals' => 'شريط العروض', 'trust' => 'ليه جولدن بيتس', 'gallery' => 'معرض الصور',
+            'faq' => 'الأسئلة', 'cta' => 'دعوة واتساب',
+        ],
+    ], 'admin');
+}
+
+function admin_homepage_save(): void
+{
+    Auth::require();
+    csrf_check();
+    $pdo = Database::pdo();
+    $titles = (array)($_POST['title'] ?? []);
+    $subs = (array)($_POST['subtitle'] ?? []);
+    $active = (array)($_POST['active'] ?? []);
+    $upd = $pdo->prepare('UPDATE homepage_sections SET title = ?, subtitle = ?, active = ? WHERE id = ?');
+    foreach (db_home_sections(false) as $sec) {
+        $id = (int)$sec['id'];
+        if (!isset($titles[$id])) {
+            continue; // القسم مش في الفورم — ما نلمسوش
+        }
+        $upd->execute([
+            mb_substr(trim((string)($titles[$id] ?? $sec['title'])), 0, 160),
+            mb_substr(trim((string)($subs[$id] ?? $sec['subtitle'])), 0, 300),
+            isset($active[$id]) ? 1 : 0,
+            $id,
+        ]);
+    }
+    flash('success', 'الصفحة الرئيسية اتحدثت.');
+    redirect('/admin/homepage');
+}
+
+function admin_homepage_move(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    db_section_move((int)$id, ($_POST['dir'] ?? 'up') === 'down' ? 'down' : 'up');
+    redirect('/admin/homepage');
 }
 
 function admin_otp_queue(): void

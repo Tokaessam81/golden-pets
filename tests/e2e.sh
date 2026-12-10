@@ -64,7 +64,7 @@ curl -s -b $CJ "$BASE/cart" -o /tmp/s6.html; has "السلة فاضية" "الس
 ck "الطلب في الداتابيز" 1 "$(q 'select count(*) from orders')"
 ck "المخزون اتحجز (٢٤ ساعة) مش اتخصم" 20 "$(q 'select stock from products where id=1')"
 ck "الحجز متسجل على الطلب" 1 "$(q "select count(*) from order_items where reservation_state='held'")"
-ck "الكوبون اتستخدم" 1 "$(q 'select uses from coupons where code="WELCOME10"')"
+ck "الكوبون اتستخدم" 1 "$(q 'select uses from discounts where coupon_code="WELCOME10"')"
 ck "صفحة طلب مش في السيشن متمنع" 302 "$(code "$BASE/order/$CODE")"
 
 echo "== 4. تتبع الطلب =="
@@ -125,7 +125,7 @@ ck "حذف قسم فاضي" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T" $BAS
 ck "القسم اتشال" 0 "$(q "select count(*) from categories where id=$CID")"
 T=$(tok $AJ /admin/coupons)
 ck "إضافة كوبون" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&code=SAVE50&type=fixed&value=50&min_total=200&max_uses=5&active=on" $BASE/admin/coupons/save)"
-ck "الكوبون اتضاف" 1 "$(q "select count(*) from coupons where code='SAVE50'")"
+ck "الكوبون اتضاف" 1 "$(q "select count(*) from discounts where coupon_code='SAVE50'")"
 T=$(tok $AJ /admin/settings)
 ck "حفظ الإعدادات" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&shop_name=جولدن بيتس&shop_name_en=Golden Pets&tagline=كل حاجة لصاحبك اللي فرو&phone=01025293240&whatsapp=201025293240&address=البر الشرقي أمام بازار الجمهورية شبين الكوم&hours=من 10 ص لـ 11 م&announce=توصيل ودفع عند الاستلام&free_delivery_over=1500&cod_note=الدفع كاش عند الاستلام&facebook=" $BASE/admin/settings)"
 curl -s $BASE/ -o /tmp/s13.html; has "الإعدادات ظاهرة في الموقع" "البر الشرقي" /tmp/s13.html
@@ -179,6 +179,42 @@ T=$(tok $AJ "/admin/orders/$OID2")
 ck "تأكيد طلب النقاط" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&status=confirmed" $BASE/admin/orders/$OID2/status)"
 ck "النقاط اتضافت بعد التأكيد" 1 "$(q "select count(*) from points_ledger where customer_id=$CUST and delta>0")"
 ck "الرصيد طلع فوق ٦٠" 1 "$(q "select case when points_balance>60 then 1 else 0 end from customers where id=$CUST")"
+
+
+echo "== 7ج. العروض والصفحة الرئيسية =="
+T=$(tok $AJ /admin/offers)
+ck "إضافة عرض منتج" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&id=0&title=عرض رويال ١٥٪&type=product&value_type=percent&value=15&min_total=0&priority=5&active=on&targets[]=1" $BASE/admin/offers/save)"
+ck "العرض اتسجل" 1 "$(q "select count(*) from discounts where title='عرض رويال ١٥٪'")"
+ck "الهدف اتسجل" 1 "$(q "select count(*) from discount_targets where target_id=1")"
+ck "صفحة العروض" 200 "$(code -b $AJ $BASE/admin/offers)"
+curl -s -b $AJ $BASE/admin/offers -o /tmp/of1.html; has "العرض في اللوحة" "عرض رويال" /tmp/of1.html
+curl -s $BASE/shop -o /tmp/of2.html; has "شارة العرض على المنتج" "عرض -15%" /tmp/of2.html
+# السلة: سطر الخصم التلقائي
+LJ2=/tmp/gp-lj2.txt; rm -f $LJ2
+T=$(tok $LJ2 /product/royal-canin-maxi)
+curl -s -b $LJ2 -c $LJ2 -X POST -d "_csrf=$T&product_id=1&qty=1" $BASE/cart/add -o /dev/null
+curl -s -b $LJ2 $BASE/cart -o /tmp/of3.html; has "سطر الخصم في السلة" "عرض رويال ١٥٪" /tmp/of3.html
+# طلب بالخصم التلقائي
+T=$(tok $LJ2 /checkout)
+curl -s -b $LJ2 -c $LJ2 -X POST -d "_csrf=$T&customer_name=عميل عروض&phone=01011112222&governorate=المنوفية&city=شبين الكوم&address=شارع الجمهورية ١٢ الدور الأول" -D /tmp/h3.txt -o /dev/null $BASE/checkout
+ck "الطلب اتعمل بخصم" 1 "$(q "select count(*) from orders where phone='01011112222' and discount>0")"
+ck "الخصم ١٥٪ من إجمالي الطلب" 1 "$(q "select case when abs(discount - round(subtotal*0.15,2)) < 0.01 then 1 else 0 end from orders where phone='01011112222' order by id desc limit 1")"
+# البانرات والأقسام
+ck "صفحة البانرات" 200 "$(code -b $AJ $BASE/admin/banners)"
+T=$(tok $AJ /admin/banners)
+ck "بانر من غير صورة مرفوض" 302 "$(code -b $AJ -c $AJ -X POST -F "_csrf=$T" -F "id=0" -F "title=بانر تجربة" $BASE/admin/banners/save)"
+ck "صفحة أقسام الرئيسية" 200 "$(code -b $AJ $BASE/admin/homepage)"
+SEC=$(q "select id from homepage_sections where skey='faq'")
+T=$(tok $AJ /admin/homepage)
+ck "حفظ أقسام الرئيسية" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&title[$SEC]=محتاج تعرف حاجة؟&subtitle[$SEC]=أسئلة بتتكرر&active[$SEC]=on" $BASE/admin/homepage/save)"
+ck "القسم اتحدث" "أسئلة بتتكرر" "$(q "select subtitle from homepage_sections where id=$SEC")"
+ck "ترتيب قسم لفوق" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&dir=up" $BASE/admin/homepage/$SEC/move)"
+curl -s $BASE/ -o /tmp/of4.html; has "الرئيسية فيها الأقسام" "حاجات الكل بياخدها" /tmp/of4.html
+T=$(tok $AJ /admin/homepage)
+ck "قفل قسم" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&title[$SEC]=محتاج تعرف حاجة؟" $BASE/admin/homepage/save)"
+ck "القسم المقفول مش في الصفحة" 0 "$(curl -s $BASE/ | grep -c 'محتاج تعرف حاجة')"
+T=$(tok $AJ /admin/homepage)
+ck "رجّع القسم" 302 "$(code -b $AJ -c $AJ -X POST -d "_csrf=$T&title[$SEC]=محتاج تعرف حاجة؟&active[$SEC]=on" $BASE/admin/homepage/save)"
 
 
 echo "== 8. الأمان =="

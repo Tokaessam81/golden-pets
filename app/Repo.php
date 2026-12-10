@@ -100,19 +100,21 @@ function db_related(int $categoryId, int $excludeId, int $limit = 4): array
 
 function db_coupon(string $code): ?array
 {
-    $st = Database::pdo()->prepare('SELECT * FROM coupons WHERE code = ? AND active = 1');
-    $st->execute([strtoupper(trim($code))]);
-    $c = $st->fetch();
-    if (!$c) {
+    $d = Offers::coupon($code);
+    if (!$d) {
         return null;
     }
-    if ($c['expires_at'] && $c['expires_at'] < date('Y-m-d H:i:s')) {
-        return null;
-    }
-    if ((int)$c['max_uses'] > 0 && (int)$c['uses'] >= (int)$c['max_uses']) {
-        return null;
-    }
-    return $c;
+    return [
+        'id'        => (int)$d['id'],
+        'code'      => (string)$d['coupon_code'],
+        'type'      => $d['value_type'] === 'percent' ? 'percent' : 'fixed',
+        'value'     => (float)$d['value'],
+        'min_total' => (float)$d['min_total'],
+        'max_uses'  => (int)$d['max_uses'],
+        'uses'      => (int)$d['uses'],
+        'active'    => (int)$d['active'],
+        'expires_at'=> $d['ends_at'],
+    ];
 }
 
 /**
@@ -150,6 +152,9 @@ function db_create_order(array $in, array $items): array
                 $code = '';
             }
         }
+        if (!empty($in['auto_discount'])) {
+            $discount = round($discount + min((float)$in['auto_discount'], max(0, $subtotal - $discount)), 2);
+        }
         if (!empty($in['reward_discount'])) {
             $discount = round($discount + min((float)$in['reward_discount'], max(0, $subtotal - $discount)), 2);
         }
@@ -173,7 +178,7 @@ function db_create_order(array $in, array $items): array
         // الحجز ٢٤ ساعة — الخصم الفعلي بيحصل عند التأكيد
         Inventory::reserveOrder($pdo, $orderId);
         if ($coupon) {
-            $pdo->prepare('UPDATE coupons SET uses = uses + 1 WHERE id = ?')->execute([$coupon['id']]);
+            Offers::useCoupon((int)$coupon['id']);
         }
         $pdo->prepare('INSERT INTO order_history (order_id, status, note, created_at) VALUES (?,?,?,?)')
             ->execute([$orderId, 'pending', 'تم استلام الطلب', $now]);
@@ -431,4 +436,47 @@ function db_contact_save(string $name, string $phone, string $message): void
 {
     Database::pdo()->prepare('INSERT INTO contact_messages (name, phone, message, created_at) VALUES (?,?,?,?)')
         ->execute([$name, $phone, mb_substr($message, 0, 2000), date('Y-m-d H:i:s')]);
+}
+
+/** أقسام الصفحة الرئيسية بترتيبها. */
+function db_home_sections(bool $onlyActive = false): array
+{
+    $sql = 'SELECT * FROM homepage_sections' . ($onlyActive ? ' WHERE active = 1' : '') . ' ORDER BY sort ASC, id ASC';
+    return Database::pdo()->query($sql)->fetchAll();
+}
+
+/** بانرات الصفحة الرئيسية. */
+function db_banners(bool $onlyActive = false): array
+{
+    $sql = 'SELECT * FROM banners' . ($onlyActive ? ' WHERE active = 1' : '') . ' ORDER BY sort ASC, id ASC';
+    return Database::pdo()->query($sql)->fetchAll();
+}
+
+function db_banner(int $id): ?array
+{
+    $st = Database::pdo()->prepare('SELECT * FROM banners WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+}
+
+/** ترتيب قسم لفوق أو تحت (بدون سحب). */
+function db_section_move(int $id, string $dir): void
+{
+    $pdo = Database::pdo();
+    $rows = $pdo->query('SELECT id FROM homepage_sections ORDER BY sort ASC, id ASC')->fetchAll(PDO::FETCH_COLUMN);
+    $idx = array_search($id, array_map('intval', $rows), true);
+    if ($idx === false) {
+        return;
+    }
+    $swap = $dir === 'up' ? $idx - 1 : $idx + 1;
+    if ($swap < 0 || $swap >= count($rows)) {
+        return;
+    }
+    $tmp = $rows[$idx];
+    $rows[$idx] = $rows[$swap];
+    $rows[$swap] = $tmp;
+    $upd = $pdo->prepare('UPDATE homepage_sections SET sort = ? WHERE id = ?');
+    foreach ($rows as $i => $rid) {
+        $upd->execute([$i, (int)$rid]);
+    }
 }
