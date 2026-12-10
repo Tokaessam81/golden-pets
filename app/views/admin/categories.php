@@ -1,7 +1,7 @@
 <div class="adm-cols">
   <section class="adm-card">
     <h2>الأقسام</h2>
-    <table class="adm-table">
+    <div class="adm-scroll"><table class="adm-table">
       <thead><tr><th>الاسم</th><th>اللينك</th><th>الترتيب</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
       <?php foreach ($items as $c): ?>
@@ -18,7 +18,7 @@
         </tr>
       <?php endforeach; ?>
       </tbody>
-    </table>
+    </table></div>
   </section>
 
   <section class="adm-card">

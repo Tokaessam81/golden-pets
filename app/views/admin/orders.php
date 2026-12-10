@@ -11,21 +11,21 @@
 </form>
 
 <section class="adm-card">
-  <table class="adm-table">
+  <table class="adm-table is-cards">
     <thead><tr><th>الطلب</th><th>التاريخ</th><th>العميل</th><th>المحافظة</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead>
     <tbody>
     <?php foreach ($result['items'] as $o): ?>
       <tr>
-        <td dir="ltr"><b><?= e($o['code']) ?></b></td>
-        <td><small><?= e($o['created_at']) ?></small></td>
-        <td><?= e($o['customer_name']) ?><br><small class="muted" dir="ltr"><?= e($o['phone']) ?></small></td>
-        <td><?= e($o['governorate']) ?></td>
-        <td><?= e(money($o['total'])) ?></td>
-        <td><span class="status-pill <?= e(status_class($o['status'])) ?>"><?= e(status_label($o['status'])) ?></span></td>
-        <td><a class="link-more" href="<?= e(url('/admin/orders/' . $o['id'])) ?>">فتح</a></td>
+        <td dir="ltr" data-label="رقم الطلب"><b><?= e($o['code']) ?></b></td>
+        <td data-label="التاريخ"><small><?= e($o['created_at']) ?></small></td>
+        <td data-label="العميل"><span><?= e($o['customer_name']) ?><br><small class="muted" dir="ltr"><?= e($o['phone']) ?></small></span></td>
+        <td data-label="المحافظة"><?= e($o['governorate']) ?></td>
+        <td data-label="الإجمالي"><b><?= e(money($o['total'])) ?></b></td>
+        <td data-label="الحالة"><span class="status-pill <?= e(status_class($o['status'])) ?>"><?= e(status_label($o['status'])) ?></span></td>
+        <td class="row-actions" data-label=""><a class="link-more" href="<?= e(url('/admin/orders/' . $o['id'])) ?>">فتح الطلب ←</a></td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$result['items']): ?><tr><td colspan="7" class="muted">مفيش طلبات بالفلتر ده.</td></tr><?php endif; ?>
+    <?php if (!$result['items']): ?><tr><td colspan="7" class="muted" data-label="">مفيش طلبات بالفلتر ده.</td></tr><?php endif; ?>
     </tbody>
   </table>
   <?php if ($result['pages'] > 1): ?>

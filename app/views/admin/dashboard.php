@@ -8,19 +8,19 @@
 <div class="adm-cols">
   <section class="adm-card">
     <div class="adm-card-head"><h2>آخر الطلبات</h2><a class="link-more" href="<?= e(url('/admin/orders')) ?>">كل الطلبات ←</a></div>
-    <table class="adm-table">
+    <table class="adm-table is-cards">
       <thead><tr><th>الطلب</th><th>العميل</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
       <?php foreach ($orders as $o): ?>
         <tr>
-          <td dir="ltr"><?= e($o['code']) ?></td>
-          <td><?= e($o['customer_name']) ?><br><small class="muted" dir="ltr"><?= e($o['phone']) ?></small></td>
-          <td><?= e(money($o['total'])) ?></td>
-          <td><span class="status-pill <?= e(status_class($o['status'])) ?>"><?= e(status_label($o['status'])) ?></span></td>
-          <td><a class="link-more" href="<?= e(url('/admin/orders/' . $o['id'])) ?>">فتح</a></td>
+          <td dir="ltr" data-label="رقم الطلب"><b><?= e($o['code']) ?></b></td>
+          <td data-label="العميل"><span><?= e($o['customer_name']) ?><br><small class="muted" dir="ltr"><?= e($o['phone']) ?></small></span></td>
+          <td data-label="الإجمالي"><b><?= e(money($o['total'])) ?></b></td>
+          <td data-label="الحالة"><span class="status-pill <?= e(status_class($o['status'])) ?>"><?= e(status_label($o['status'])) ?></span></td>
+          <td class="row-actions" data-label=""><a class="link-more" href="<?= e(url('/admin/orders/' . $o['id'])) ?>">فتح ←</a></td>
         </tr>
       <?php endforeach; ?>
-      <?php if (!$orders): ?><tr><td colspan="5" class="muted">مفيش طلبات لسه.</td></tr><?php endif; ?>
+      <?php if (!$orders): ?><tr><td colspan="5" class="muted" data-label="">مفيش طلبات لسه.</td></tr><?php endif; ?>
       </tbody>
     </table>
   </section>

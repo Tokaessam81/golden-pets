@@ -1,7 +1,7 @@
 <div class="adm-cols">
   <section class="adm-card">
     <h2>الكوبونات</h2>
-    <table class="adm-table">
+    <div class="adm-scroll"><table class="adm-table">
       <thead><tr><th>الكود</th><th>النوع</th><th>القيمة</th><th>أقل مبلغ</th><th>استخدام</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
       <?php foreach ($items as $c): ?>
@@ -21,7 +21,7 @@
       <?php endforeach; ?>
       <?php if (!$items): ?><tr><td colspan="7" class="muted">مفيش كوبونات.</td></tr><?php endif; ?>
       </tbody>
-    </table>
+    </table></div>
   </section>
 
   <section class="adm-card">

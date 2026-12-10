@@ -4,7 +4,7 @@
       <h2>طلب <span dir="ltr"><?= e($order['code']) ?></span></h2>
       <a class="link-more" href="<?= e(url('/admin/orders/' . $order['id'] . '/invoice')) ?>" target="_blank">فاتورة للطباعة ↗</a>
     </div>
-    <table class="adm-table">
+    <div class="adm-scroll"><table class="adm-table">
       <thead><tr><th>المنتج</th><th>السعر</th><th>الكمية</th><th>الإجمالي</th></tr></thead>
       <tbody>
       <?php foreach ($items as $it): ?>
@@ -16,7 +16,7 @@
         </tr>
       <?php endforeach; ?>
       </tbody>
-    </table>
+    </table></div>
     <div class="order-totals">
       <div class="sum-row"><span>المجموع</span><b><?= e(money($order['subtotal'])) ?></b></div>
       <div class="sum-row"><span>التوصيل</span><b><?= e(money($order['delivery_fee'])) ?></b></div>

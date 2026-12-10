@@ -14,7 +14,18 @@
 <link rel="stylesheet" href="<?= e(asset('css/admin.css')) ?>">
 </head>
 <body class="admin-body">
-<aside class="adm-side">
+<header class="adm-mobile">
+  <button class="adm-burger" id="admToggle" type="button" aria-expanded="false" aria-controls="admSide" aria-label="فتح القائمة">
+    <span></span><span></span><span></span>
+  </button>
+  <a class="adm-mobile-brand" href="<?= e(url('/admin')) ?>">
+    <img src="<?= e(asset('img/logo.png')) ?>" alt="" width="30" height="30">
+    <b><?= e(setting('shop_name')) ?></b>
+  </a>
+  <a class="btn btn-sm btn-gold adm-mobile-new" href="<?= e(url('/admin/products/new')) ?>">+ منتج</a>
+</header>
+<div class="adm-backdrop" id="admBackdrop"></div>
+<aside class="adm-side" id="admSide">
   <a class="adm-brand" href="<?= e(url('/admin')) ?>">
     <img src="<?= e(asset('img/logo.png')) ?>" alt="" width="36" height="36" class="adm-logo">
     <span><b><?= e(setting('shop_name')) ?></b><small>لوحة التحكم</small></span>

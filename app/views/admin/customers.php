@@ -1,6 +1,6 @@
 <section class="adm-card">
   <h2>العملاء</h2>
-  <table class="adm-table">
+  <div class="adm-scroll"><table class="adm-table">
     <thead><tr><th>الاسم</th><th>الموبايل</th><th>عدد الطلبات</th><th>إجمالي الشراء</th><th>آخر طلب</th><th></th></tr></thead>
     <tbody>
     <?php foreach ($items as $c): ?>
@@ -15,5 +15,5 @@
     <?php endforeach; ?>
     <?php if (!$items): ?><tr><td colspan="6" class="muted">مفيش عملاء لسه.</td></tr><?php endif; ?>
     </tbody>
-  </table>
+  </table></div>
 </section>

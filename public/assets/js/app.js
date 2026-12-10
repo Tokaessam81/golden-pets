@@ -21,6 +21,30 @@
     });
   }
 
+
+  /* Admin drawer (mobile) */
+  var admToggle = document.getElementById('admToggle');
+  var admSide = document.getElementById('admSide');
+  var admBackdrop = document.getElementById('admBackdrop');
+  if (admToggle && admSide) {
+    var setDrawer = function (open) {
+      admSide.classList.toggle('is-open', open);
+      if (admBackdrop) admBackdrop.classList.toggle('is-on', open);
+      admToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      document.body.classList.toggle('adm-drawer-open', open);
+    };
+    admToggle.addEventListener('click', function () {
+      setDrawer(!admSide.classList.contains('is-open'));
+    });
+    if (admBackdrop) admBackdrop.addEventListener('click', function () { setDrawer(false); });
+    admSide.querySelectorAll('a').forEach(function (a) {
+      a.addEventListener('click', function () { setDrawer(false); });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') setDrawer(false);
+    });
+  }
+
   /* Reveal on scroll */
   var reveals = document.querySelectorAll('.reveal');
   if (reveals.length) {
