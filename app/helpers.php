@@ -86,6 +86,14 @@ function remember_old(array $data): void
     $_SESSION['_old'] = $data;
 }
 
+/** يرجّع القيم القديمة ويشيلها (للفورمات) */
+function take_old(): array
+{
+    $old = $_SESSION['_old'] ?? [];
+    unset($_SESSION['_old']);
+    return is_array($old) ? $old : [];
+}
+
 function clear_old(): void
 {
     unset($_SESSION['_old']);
@@ -251,6 +259,7 @@ function statuses(): array
     return [
         'pending'   => 'قيد المراجعة',
         'confirmed' => 'تم التأكيد',
+        'preparing' => 'قيد التحضير',
         'shipped'   => 'في الطريق',
         'delivered' => 'تم التسليم',
         'cancelled' => 'ملغي',

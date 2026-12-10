@@ -37,6 +37,7 @@
         <a href="<?= e(url('/shop?cat=' . $c['slug'])) ?>"><?= e($c['name']) ?></a>
       <?php endforeach; ?>
       <a href="<?= e(url('/track')) ?>">تتبع طلبك</a>
+      <a href="<?= e(url(Customer::current() ? '/account' : '/account/login')) ?>"><?= Customer::current() ? 'حسابي' : 'دخول' ?></a>
       <a href="<?= e(url('/contact')) ?>">كلمنا</a>
     </nav>
 

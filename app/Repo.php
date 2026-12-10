@@ -154,11 +154,12 @@ function db_create_order(array $in, array $items): array
         $now = date('Y-m-d H:i:s');
         $orderCode = order_code();
 
-        $ins = $pdo->prepare('INSERT INTO orders (code, customer_name, phone, phone_alt, governorate, city, address, notes, subtotal, delivery_fee, discount, total, coupon_code, payment_method, status, ip, created_at, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $ins = $pdo->prepare('INSERT INTO orders (code, customer_name, phone, phone_alt, governorate, city, address, notes, subtotal, delivery_fee, discount, total, coupon_code, payment_method, status, ip, created_at, updated_at, customer_id, address_id, address_label)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
         $ins->execute([
             $orderCode, $in['customer_name'], $in['phone'], $in['phone_alt'] ?? '', $in['governorate'], $in['city'],
             $in['address'], $in['notes'] ?? '', $subtotal, $delivery, $discount, $total, $code, 'cod', 'pending', client_ip(), $now, $now,
+            $in['customer_id'] ?? null, $in['address_id'] ?? null, $in['address_label'] ?? '',
         ]);
         $orderId = (int)$pdo->lastInsertId();
 
@@ -180,6 +181,69 @@ function db_create_order(array $in, array $items): array
         $pdo->rollBack();
         throw $e;
     }
+}
+
+/**
+ * يبني سطور سلة من طلب قديم (إعادة الطلب): بيحدد المتاح فعلًا،
+ * وبيحوّل المقفول لمتاح من الشكاير والسايب لوزن متاح.
+ */
+function db_reorder_lines(int $orderId): array
+{
+    $pdo = Database::pdo();
+    $st = $pdo->prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id');
+    $st->execute([$orderId]);
+    $out = [];
+    foreach ($st->fetchAll() as $it) {
+        $pid = (int)$it['product_id'];
+        if ($pid <= 0) {
+            continue;
+        }
+        $p = db_product_by_id($pid);
+        if (!$p || (int)$p['active'] !== 1) {
+            continue;
+        }
+        $inv = Inventory::row($pdo, $pid, $it['variant_id'] ? (int)$it['variant_id'] : null);
+        $mode = (string)$it['sell_mode'] === 'loose' ? 'loose' : 'sealed';
+        if ($mode === 'loose') {
+            $want = (int)$it['weight_grams'];
+            $have = Inventory::looseAvailable($inv);
+            $grams = min($want, $have);
+            $ppk = (float)$p['price_per_kg'];
+            if ($grams <= 0 || $ppk <= 0) {
+                continue;
+            }
+            $out[] = [
+                'key' => Cart::key($pid, $it['variant_id'] ? (int)$it['variant_id'] : null, 'loose', $grams),
+                'mode' => 'loose',
+                'product_id' => $pid,
+                'variant_id' => $it['variant_id'] ? (int)$it['variant_id'] : null,
+                'qty' => 1,
+                'weight_grams' => $grams,
+                'price' => Inventory::gramsToMoney($grams, $ppk),
+                'name' => $p['name'],
+                'reduced' => $grams < $want,
+            ];
+            continue;
+        }
+        $want = max(1, (int)$it['qty']);
+        $have = Inventory::sealedAvailable($inv);
+        $qty = min($want, $have);
+        if ($qty <= 0) {
+            continue;
+        }
+        $out[] = [
+            'key' => Cart::key($pid, $it['variant_id'] ? (int)$it['variant_id'] : null),
+            'mode' => 'sealed',
+            'product_id' => $pid,
+            'variant_id' => $it['variant_id'] ? (int)$it['variant_id'] : null,
+            'qty' => $qty,
+            'weight_grams' => 0,
+            'price' => (float)$it['price'],
+            'name' => $p['name'],
+            'reduced' => $qty < $want,
+        ];
+    }
+    return $out;
 }
 
 function db_order_by_code(string $code): ?array

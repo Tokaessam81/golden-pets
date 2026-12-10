@@ -16,6 +16,7 @@ $path = '/' . trim(rawurldecode($path), '/');
 require BASE_PATH . '/app/controllers/store.php';
 require BASE_PATH . '/app/controllers/cart.php';
 require BASE_PATH . '/app/controllers/checkout.php';
+require BASE_PATH . '/app/controllers/account.php';
 require BASE_PATH . '/app/controllers/admin.php';
 
 $routes = [
@@ -41,6 +42,27 @@ $routes = [
     ['POST', '#^/checkout$#',                  'checkout_place'],
     ['GET',  '#^/order/([A-Za-z0-9\-]+)$#',    'order_success'],
 
+    // حساب العميل
+    ['GET',  '#^/account$#',                   'account_home'],
+    ['GET',  '#^/account/register$#',          'account_register_form'],
+    ['POST', '#^/account/register$#',          'account_register_submit'],
+    ['GET',  '#^/account/verify$#',            'account_verify_form'],
+    ['POST', '#^/account/verify$#',            'account_verify_submit'],
+    ['GET',  '#^/account/login$#',             'account_login_form'],
+    ['POST', '#^/account/login$#',             'account_login_submit'],
+    ['POST', '#^/account/logout$#',            'account_logout'],
+    ['GET',  '#^/account/forgot$#',            'account_forgot_form'],
+    ['POST', '#^/account/forgot$#',            'account_forgot_submit'],
+    ['GET',  '#^/account/reset$#',             'account_reset_form'],
+    ['POST', '#^/account/reset$#',             'account_reset_submit'],
+    ['GET',  '#^/account/orders$#',            'account_orders'],
+    ['GET',  '#^/account/orders/(\d+)$#',      'account_order_show'],
+    ['POST', '#^/account/orders/(\d+)/reorder$#', 'account_reorder'],
+    ['GET',  '#^/account/addresses$#',         'account_addresses'],
+    ['POST', '#^/account/addresses/save$#',    'account_address_save'],
+    ['POST', '#^/account/addresses/delete$#',  'account_address_delete'],
+    ['POST', '#^/account/addresses/default$#', 'account_address_default'],
+
     // لوحة التحكم
     ['GET',  '#^/admin/login$#',               'admin_login_form'],
     ['POST', '#^/admin/login$#',               'admin_login_submit'],
@@ -64,6 +86,10 @@ $routes = [
     ['POST', '#^/admin/coupons/save$#',        'admin_coupon_save'],
     ['POST', '#^/admin/coupons/(\d+)/delete$#','admin_coupon_delete'],
     ['GET',  '#^/admin/customers$#',           'admin_customers'],
+    ['GET',  '#^/admin/customers/(\d+)$#',     'admin_customer_show'],
+    ['GET',  '#^/admin/otp$#',                 'admin_otp_queue'],
+    ['POST', '#^/admin/otp/(\d+)/resend$#',    'admin_otp_resend'],
+    ['POST', '#^/admin/otp/(\d+)/regenerate$#','admin_otp_regenerate'],
     ['GET',  '#^/admin/settings$#',            'admin_settings'],
     ['POST', '#^/admin/settings$#',            'admin_settings_save'],
     ['POST', '#^/admin/password$#',            'admin_password_save'],

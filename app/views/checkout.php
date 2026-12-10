@@ -7,6 +7,27 @@
 <section class="wrap checkout-layout">
   <form class="checkout-form" method="post" action="<?= e(url('/checkout')) ?>" novalidate>
     <?= csrf_field() ?>
+    <?php if (!empty($addresses)): ?>
+    <div class="form-card">
+      <h3>عنوان التوصيل</h3>
+      <div class="addr-pick">
+        <?php foreach ($addresses as $a): ?>
+          <label class="addr-opt">
+            <input type="radio" name="address_id" value="<?= (int)$a['id'] ?>" <?= (int)$a['is_default'] === 1 ? 'checked' : '' ?>>
+            <span>
+              <b><?= e($a['label'] ?: 'عنوان') ?></b>
+              <small><?= e($a['governorate']) ?> — <?= e($a['city']) ?>، <?= e($a['address']) ?></small>
+            </span>
+          </label>
+        <?php endforeach; ?>
+        <label class="addr-opt">
+          <input type="radio" name="address_id" value="0">
+          <span><b>عنوان جديد</b><small>اكتبه تحت</small></span>
+        </label>
+      </div>
+      <p class="muted">اختر عنوان محفوظ، أو اكتب عنوان جديد تحت.</p>
+    </div>
+    <?php endif; ?>
     <div class="form-card">
       <h3>بيانات الاستلام</h3>
       <div class="field-grid">

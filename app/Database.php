@@ -155,6 +155,48 @@ final class Database
                 note VARCHAR(200) NOT NULL DEFAULT '',
                 created_at VARCHAR(19) NOT NULL
             )$engine",
+            "CREATE TABLE IF NOT EXISTS customers (
+                id $pk,
+                phone VARCHAR(20) NOT NULL UNIQUE,
+                name VARCHAR(120) NOT NULL DEFAULT '',
+                password_hash VARCHAR(255) NOT NULL,
+                verified_at VARCHAR(19) NULL,
+                created_at VARCHAR(19) NOT NULL,
+                updated_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS customer_addresses (
+                id $pk,
+                customer_id INT NOT NULL,
+                label VARCHAR(40) NOT NULL DEFAULT '',
+                receiver VARCHAR(120) NOT NULL DEFAULT '',
+                phone VARCHAR(20) NOT NULL DEFAULT '',
+                governorate VARCHAR(60) NOT NULL,
+                city VARCHAR(80) NOT NULL,
+                address VARCHAR(300) NOT NULL,
+                notes VARCHAR(300) NOT NULL DEFAULT '',
+                is_default INT NOT NULL DEFAULT 0,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS otp_codes (
+                id $pk,
+                phone VARCHAR(20) NOT NULL,
+                purpose VARCHAR(20) NOT NULL,
+                code_hash VARCHAR(255) NOT NULL,
+                attempts INT NOT NULL DEFAULT 0,
+                max_attempts INT NOT NULL DEFAULT 5,
+                expires_at VARCHAR(19) NOT NULL,
+                used_at VARCHAR(19) NULL,
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS otp_outbox (
+                id $pk,
+                otp_id INT NOT NULL,
+                phone VARCHAR(20) NOT NULL,
+                code_text VARCHAR(10) NOT NULL,
+                status VARCHAR(12) NOT NULL DEFAULT 'pending',
+                created_at VARCHAR(19) NOT NULL,
+                sent_at VARCHAR(19) NULL
+            )$engine",
             "CREATE TABLE IF NOT EXISTS inventory (
                 id $pk,
                 product_id INT NOT NULL,
@@ -320,6 +362,26 @@ final class Database
             loose_grams INT NOT NULL DEFAULT 0, reserved_grams INT NOT NULL DEFAULT 0,
             updated_at VARCHAR(19) NOT NULL
         )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS customers (
+            id $pk, phone VARCHAR(20) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL DEFAULT '',
+            password_hash VARCHAR(255) NOT NULL, verified_at VARCHAR(19) NULL,
+            created_at VARCHAR(19) NOT NULL, updated_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS customer_addresses (
+            id $pk, customer_id INT NOT NULL, label VARCHAR(40) NOT NULL DEFAULT '',
+            receiver VARCHAR(120) NOT NULL DEFAULT '', phone VARCHAR(20) NOT NULL DEFAULT '',
+            governorate VARCHAR(60) NOT NULL, city VARCHAR(80) NOT NULL, address VARCHAR(300) NOT NULL,
+            notes VARCHAR(300) NOT NULL DEFAULT '', is_default INT NOT NULL DEFAULT 0, created_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS otp_codes (
+            id $pk, phone VARCHAR(20) NOT NULL, purpose VARCHAR(20) NOT NULL, code_hash VARCHAR(255) NOT NULL,
+            attempts INT NOT NULL DEFAULT 0, max_attempts INT NOT NULL DEFAULT 5,
+            expires_at VARCHAR(19) NOT NULL, used_at VARCHAR(19) NULL, created_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS otp_outbox (
+            id $pk, otp_id INT NOT NULL, phone VARCHAR(20) NOT NULL, code_text VARCHAR(10) NOT NULL,
+            status VARCHAR(12) NOT NULL DEFAULT 'pending', created_at VARCHAR(19) NOT NULL, sent_at VARCHAR(19) NULL
+        )$engine");
         $pdo->exec("CREATE TABLE IF NOT EXISTS stock_movements (
             id $pk, product_id INT NOT NULL, variant_id INT NOT NULL DEFAULT 0, order_id INT NULL,
             kind VARCHAR(20) NOT NULL, units_delta INT NOT NULL DEFAULT 0, grams_delta INT NOT NULL DEFAULT 0,
@@ -348,6 +410,11 @@ final class Database
                 'min_weight_grams'  => 'INT NOT NULL DEFAULT 0',
                 'weight_step_grams' => 'INT NOT NULL DEFAULT 0',
                 'preset_weights'    => "VARCHAR(200) NOT NULL DEFAULT ''",
+            ],
+            'orders' => [
+                'customer_id'       => 'INT NULL',
+                'address_id'        => 'INT NULL',
+                'address_label'     => "VARCHAR(40) NOT NULL DEFAULT ''",
             ],
             'order_items' => [
                 'sell_mode'         => "VARCHAR(10) NOT NULL DEFAULT 'sealed'",

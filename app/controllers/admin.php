@@ -431,10 +431,61 @@ function admin_coupon_delete(string $id): void
 function admin_customers(): void
 {
     Auth::require();
+    $pdo = Database::pdo();
+    $accounts = $pdo->query('SELECT c.*,
+        (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders_count,
+        (SELECT COUNT(*) FROM customer_addresses a WHERE a.customer_id = c.id) AS addresses_count
+        FROM customers c ORDER BY c.id DESC LIMIT 200')->fetchAll();
+    $otpPending = (int)$pdo->query("SELECT COUNT(*) FROM otp_outbox WHERE status = 'pending'")->fetchColumn();
     view('admin/customers', [
-        'title' => 'العملاء | ' . setting('shop_name'),
-        'items' => db_customers(200),
+        'title'     => 'العملاء | ' . setting('shop_name'),
+        'items'     => db_customers(200),
+        'accounts'  => $accounts,
+        'otpPending'=> $otpPending,
     ], 'admin');
+}
+
+function admin_customer_show(string $id): void
+{
+    Auth::require();
+    $c = Customer::byId((int)$id);
+    if (!$c) {
+        flash('error', 'العميل مش موجود.');
+        redirect('/admin/customers');
+    }
+    view('admin/customer', [
+        'title'     => 'العميل ' . $c['name'] . ' | ' . setting('shop_name'),
+        'customer'  => $c,
+        'orders'    => Customer::orders((int)$c['id'], 50),
+        'addresses' => Customer::addresses((int)$c['id']),
+    ], 'admin');
+}
+
+function admin_otp_queue(): void
+{
+    Auth::require();
+    view('admin/otp', [
+        'title' => 'أكواد التحقق | ' . setting('shop_name'),
+        'rows'  => Otp::queue(50),
+    ], 'admin');
+}
+
+function admin_otp_resend(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    Otp::markSent((int)$id);
+    flash('success', 'اتسجل إن الكود اتبعت.');
+    redirect('/admin/otp');
+}
+
+function admin_otp_regenerate(string $id): void
+{
+    Auth::require();
+    csrf_check();
+    $code = Otp::regenerate((int)$id);
+    flash($code ? 'success' : 'error', $code ? 'كود جديد اتولد: ' . $code : 'مش قادرين نولّد كود.');
+    redirect('/admin/otp');
 }
 
 function admin_inventory(string $id): void

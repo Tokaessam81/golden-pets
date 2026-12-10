@@ -36,6 +36,7 @@
     <a class="<?= str_contains($cur, '/admin/categories') ? 'is-active' : '' ?>" href="<?= e(url('/admin/categories')) ?>">الأقسام</a>
     <a class="<?= str_contains($cur, '/admin/coupons') ? 'is-active' : '' ?>" href="<?= e(url('/admin/coupons')) ?>">الكوبونات</a>
     <a class="<?= str_contains($cur, '/admin/customers') ? 'is-active' : '' ?>" href="<?= e(url('/admin/customers')) ?>">العملاء</a>
+    <a class="<?= str_contains($cur, '/admin/otp') ? 'is-active' : '' ?>" href="<?= e(url('/admin/otp')) ?>">أكواد التحقق</a>
     <a class="<?= str_contains($cur, '/admin/settings') ? 'is-active' : '' ?>" href="<?= e(url('/admin/settings')) ?>">الإعدادات</a>
   </nav>
   <div class="adm-side-foot">

@@ -13,7 +13,10 @@ function checkout_show(): void
     foreach ($items as $it) {
         $subtotal += $it['total'];
     }
+    $customer = Customer::current();
     view('checkout', [
+        'customer'     => $customer,
+        'addresses'    => $customer ? Customer::addresses((int)$customer['id']) : [],
         'title'        => 'إتمام الطلب | ' . setting('shop_name'),
         'items'        => $items,
         'subtotal'     => $subtotal,
@@ -32,6 +35,21 @@ function checkout_place(): void
         redirect('/shop');
     }
 
+    $customer = Customer::current();
+    $addressId = (int)($_POST['address_id'] ?? 0);
+    $saved = ($customer && $addressId > 0) ? Customer::address($addressId, (int)$customer['id']) : null;
+    if ($saved) {
+        $data = [
+            'customer_name' => (string)$saved['receiver'],
+            'phone'         => (string)$saved['phone'],
+            'phone_alt'     => '',
+            'governorate'   => (string)$saved['governorate'],
+            'city'          => (string)$saved['city'],
+            'address'       => (string)$saved['address'],
+            'notes'         => (string)$saved['notes'],
+            'coupon_code'   => (string)($_SESSION['coupon'] ?? ''),
+        ];
+    } else {
     $data = [
         'customer_name' => trim((string)($_POST['customer_name'] ?? '')),
         'phone'         => normalize_phone((string)($_POST['phone'] ?? '')),
@@ -42,6 +60,7 @@ function checkout_place(): void
         'notes'         => trim((string)($_POST['notes'] ?? '')),
         'coupon_code'   => (string)($_SESSION['coupon'] ?? ''),
     ];
+    }
 
     $errors = [];
     if (mb_strlen($data['customer_name']) < 3) {
@@ -78,6 +97,11 @@ function checkout_place(): void
         redirect('/cart');
     }
 
+    if ($customer) {
+        $data['customer_id'] = (int)$customer['id'];
+        $data['address_id'] = $saved ? (int)$saved['id'] : null;
+        $data['address_label'] = $saved ? (string)($saved['label'] ?: '') : '';
+    }
     $order = db_create_order($data, $items);
     $_SESSION['last_order'] = $order['code'];
     Cart::clear();
