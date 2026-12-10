@@ -55,6 +55,8 @@ $routes = [
     ['GET',  '#^/admin/products/(\d+)/edit$#', 'admin_product_edit'],
     ['POST', '#^/admin/products/save$#',       'admin_product_save'],
     ['POST', '#^/admin/products/(\d+)/delete$#','admin_product_delete'],
+    ['GET',  '#^/admin/inventory/(\d+)$#',     'admin_inventory'],
+    ['POST', '#^/admin/inventory/adjust$#',     'admin_inventory_adjust'],
     ['GET',  '#^/admin/categories$#',          'admin_categories'],
     ['POST', '#^/admin/categories/save$#',     'admin_category_save'],
     ['POST', '#^/admin/categories/(\d+)/delete$#','admin_category_delete'],

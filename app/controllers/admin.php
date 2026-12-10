@@ -256,6 +256,12 @@ function admin_product_save(): void
         'active' => isset($_POST['active']) ? 1 : 0,
         'rating' => min(5, max(0, (float)($_POST['rating'] ?? 5))),
         'reviews_count' => max(0, (int)($_POST['reviews_count'] ?? 0)),
+        'sale_mode' => in_array(($_POST['sale_mode'] ?? 'sealed'), ['sealed', 'loose', 'both'], true) ? (string)$_POST['sale_mode'] : 'sealed',
+        'unit_weight_grams' => max(0, (int)($_POST['unit_weight_grams'] ?? 0)),
+        'price_per_kg' => max(0, (float)($_POST['price_per_kg'] ?? 0)),
+        'min_weight_grams' => max(0, (int)($_POST['min_weight_grams'] ?? 0)),
+        'weight_step_grams' => max(0, (int)($_POST['weight_step_grams'] ?? 0)),
+        'preset_weights' => implode(',', preset_weight_list($_POST['preset_weights'] ?? '')),
     ];
 
     if ($id > 0) {
@@ -276,7 +282,9 @@ function admin_product_save(): void
     $labels = (array)($_POST['v_label'] ?? []);
     $prices = (array)($_POST['v_price'] ?? []);
     $stocks = (array)($_POST['v_stock'] ?? []);
-    $vins = $pdo->prepare('INSERT INTO product_variants (product_id, label, price, stock, sort) VALUES (?,?,?,?,?)');
+    $vins = $pdo->prepare('INSERT INTO product_variants (product_id, label, price, stock, sort, unit_weight_grams, price_per_kg, min_weight_grams, weight_step_grams, preset_weights) VALUES (?,?,?,?,?,?,?,?,?,?)');
+    $vWeights = (array)($_POST['v_weight'] ?? []);
+    $vKg = (array)($_POST['v_kg'] ?? []);
     $sort = 0;
     foreach ($labels as $i => $label) {
         $label = trim((string)$label);
@@ -284,7 +292,32 @@ function admin_product_save(): void
         if ($label === '' || $vprice <= 0) {
             continue;
         }
-        $vins->execute([$id, $label, $vprice, max(0, (int)($stocks[$i] ?? 0)), $sort++]);
+        $vins->execute([
+            $id, $label, $vprice, max(0, (int)($stocks[$i] ?? 0)), $sort++,
+            max(0, (int)($vWeights[$i] ?? 0)), max(0, (float)($vKg[$i] ?? 0)), 0, 0, '',
+        ]);
+    }
+
+    // صفوف المخزون: نزامن الوزن والوحدات مع الجدول الجديد
+    $chk = $pdo->prepare('SELECT COUNT(*) FROM inventory WHERE product_id = ? AND variant_id = 0');
+    $chk->execute([$id]);
+    if ((int)$chk->fetchColumn() === 0) {
+        $pdo->prepare('INSERT INTO inventory (product_id, variant_id, sealed_units, unit_weight_grams, loose_grams, reserved_grams, updated_at) VALUES (?,0,?,?,0,0,?)')
+            ->execute([$id, max(0, $stock), max(0, (int)$fields['unit_weight_grams']), date('Y-m-d H:i:s')]);
+    }
+    $pdo->prepare('UPDATE inventory SET sealed_units = ?, unit_weight_grams = ? WHERE product_id = ? AND variant_id = 0')
+        ->execute([max(0, $stock), max(0, (int)$fields['unit_weight_grams']), $id]);
+    $vrows = $pdo->prepare('SELECT id, stock, unit_weight_grams FROM product_variants WHERE product_id = ?');
+    $vrows->execute([$id]);
+    foreach ($vrows->fetchAll() as $vr) {
+        $vc = $pdo->prepare('SELECT COUNT(*) FROM inventory WHERE product_id = ? AND variant_id = ?');
+        $vc->execute([$id, (int)$vr['id']]);
+        if ((int)$vc->fetchColumn() === 0) {
+            $pdo->prepare('INSERT INTO inventory (product_id, variant_id, sealed_units, unit_weight_grams, loose_grams, reserved_grams, updated_at) VALUES (?,?,?,?,0,0,?)')
+                ->execute([$id, (int)$vr['id'], (int)$vr['stock'], (int)$vr['unit_weight_grams'], date('Y-m-d H:i:s')]);
+        }
+        $pdo->prepare('UPDATE inventory SET sealed_units = ?, unit_weight_grams = ? WHERE product_id = ? AND variant_id = ?')
+            ->execute([(int)$vr['stock'], (int)$vr['unit_weight_grams'], $id, (int)$vr['id']]);
     }
 
     flash('success', 'المنتج اتحفظ.');
@@ -402,6 +435,51 @@ function admin_customers(): void
         'title' => 'العملاء | ' . setting('shop_name'),
         'items' => db_customers(200),
     ], 'admin');
+}
+
+function admin_inventory(string $id): void
+{
+    Auth::require();
+    $pdo = Database::pdo();
+    Inventory::expireReservations($pdo);
+    $product = db_product_by_id((int)$id);
+    if (!$product) {
+        flash('error', 'المنتج مش موجود.');
+        redirect('/admin/products');
+    }
+    $pid = (int)$product['id'];
+    $inv = Inventory::row($pdo, $pid, null);
+    $variants = [];
+    foreach (db_variants($pid) as $v) {
+        $variants[] = ['v' => $v, 'inv' => Inventory::row($pdo, $pid, (int)$v['id'])];
+    }
+    view('admin/inventory', [
+        'title'    => 'المخزون | ' . $product['name'],
+        'product'  => $product,
+        'inv'      => $inv,
+        'variants' => $variants,
+        'moves'    => Inventory::movements($pdo, $pid, 30),
+    ], 'admin');
+}
+
+function admin_inventory_adjust(): void
+{
+    Auth::require();
+    csrf_check();
+    $pid = (int)($_POST['product_id'] ?? 0);
+    $vid = (int)($_POST['variant_id'] ?? 0);
+    $sealed = (int)($_POST['sealed_units'] ?? 0);
+    $looseG = weight_to_grams($_POST['loose_kg'] ?? '');
+    $unitW = (int)($_POST['unit_weight_grams'] ?? 0);
+    $note = trim((string)($_POST['note'] ?? ''));
+    $product = db_product_by_id($pid);
+    if (!$product) {
+        flash('error', 'المنتج مش موجود.');
+        redirect('/admin/products');
+    }
+    Inventory::adjust(Database::pdo(), $pid, $vid ?: null, $sealed, $looseG, $unitW > 0 ? $unitW : null, $note !== '' ? $note : 'تعديل من لوحة التحكم');
+    flash('success', 'المخزون اتعدل واتسجل في الحركات.');
+    redirect('/admin/inventory/' . $pid);
 }
 
 function admin_settings(): void

@@ -44,22 +44,50 @@ function cart_add(): void
         flash('error', 'المنتج مش متاح.');
         redirect('/shop');
     }
-    $stock = (int)$product['stock'];
-    if ($vid > 0) {
-        foreach (db_variants($pid) as $v) {
-            if ((int)$v['id'] === $vid) {
-                $stock = (int)$v['stock'];
+    $mode = ($_POST['sell_mode'] ?? 'sealed') === 'loose' ? 'loose' : 'sealed';
+    $inv = Inventory::row(Database::pdo(), $pid, $vid ?: null);
+    if ($mode === 'loose') {
+        $grams = weight_to_grams($_POST['weight_kg'] ?? '');
+        $min = (int)$product['min_weight_grams'];
+        $step = (int)$product['weight_step_grams'];
+        $ppk = (float)$product['price_per_kg'];
+        if ($vid > 0) {
+            foreach (db_variants($pid) as $v) {
+                if ((int)$v['id'] === $vid) {
+                    if ((int)$v['min_weight_grams'] > 0) { $min = (int)$v['min_weight_grams']; }
+                    if ((int)$v['weight_step_grams'] > 0) { $step = (int)$v['weight_step_grams']; }
+                    if ((float)$v['price_per_kg'] > 0) { $ppk = (float)$v['price_per_kg']; }
+                }
             }
         }
-    }
-    if ($stock <= 0) {
-        if (cart_is_ajax()) {
-            cart_json(['ok' => false, 'message' => 'المنتج خلص من المخزن.'], 422);
+        if ($grams <= 0) {
+            $msg = 'اكتب الوزن اللي عايزه.';
+            if (cart_is_ajax()) { cart_json(['ok' => false, 'message' => $msg], 422); }
+            flash('error', $msg);
+            redirect('/product/' . $product['slug']);
         }
-        flash('error', 'المنتج خلص من المخزن.');
-        redirect('/product/' . $product['slug']);
+        if ($min > 0 && $grams < $min) {
+            $msg = 'أقل وزن للطلب ' . format_grams($min) . '.';
+            if (cart_is_ajax()) { cart_json(['ok' => false, 'message' => $msg], 422); }
+            flash('error', $msg);
+            redirect('/product/' . $product['slug']);
+        }
+        if ($grams > Inventory::looseAvailable($inv)) {
+            $msg = 'الوزن المطلوب مش متاح. المتاح ' . format_grams(Inventory::looseAvailable($inv)) . ' بس.';
+            if (cart_is_ajax()) { cart_json(['ok' => false, 'message' => $msg], 422); }
+            flash('error', $msg);
+            redirect('/product/' . $product['slug']);
+        }
+        Cart::add($pid, $vid ?: null, 1, 'loose', $grams);
+    } else {
+        if (Inventory::sealedAvailable($inv) <= 0) {
+            $msg = 'المنتج مقفول خلص من المخزن.';
+            if (cart_is_ajax()) { cart_json(['ok' => false, 'message' => $msg], 422); }
+            flash('error', $msg);
+            redirect('/product/' . $product['slug']);
+        }
+        Cart::add($pid, $vid ?: null, $qty);
     }
-    Cart::add($pid, $vid ?: null, $qty);
     if (cart_is_ajax()) {
         cart_json(['ok' => true, 'count' => Cart::count(), 'message' => 'اتضاف للسلة']);
     }

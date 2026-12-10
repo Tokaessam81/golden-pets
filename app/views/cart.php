@@ -21,8 +21,15 @@
           <div class="cart-mid">
             <a class="cart-name" href="<?= e(url('/product/' . $it['slug'])) ?>"><?= e($it['name']) ?></a>
             <?php if ($it['variant'] !== ''): ?><span class="cart-variant"><?= e($it['variant']) ?></span><?php endif; ?>
-            <span class="cart-unit"><?= e(money($it['price'])) ?> للقطعة</span>
+            <?php if (($it['mode'] ?? 'sealed') === 'loose'): ?>
+              <span class="cart-unit"><?= e(money($it['price'])) ?> · وزن <?= e(format_grams((int)$it['weight_grams'])) ?></span>
+            <?php else: ?>
+              <span class="cart-unit"><?= e(money($it['price'])) ?> للقطعة</span>
+            <?php endif; ?>
           </div>
+          <?php if (($it['mode'] ?? 'sealed') === 'loose'): ?>
+            <div class="cart-qty cart-weight">وزن</div>
+          <?php else: ?>
           <form class="cart-qty" method="post" action="<?= e(url('/cart/update')) ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="key" value="<?= e($it['key']) ?>">
@@ -30,6 +37,7 @@
             <input type="number" name="qty" value="<?= (int)$it['qty'] ?>" min="1" max="20" onchange="this.form.submit()" aria-label="الكمية">
             <button class="qty-btn" name="qty" value="<?= $it['qty'] + 1 ?>" type="submit">+</button>
           </form>
+          <?php endif; ?>
           <div class="cart-line"><?= e(money($it['total'])) ?></div>
           <form method="post" action="<?= e(url('/cart/remove')) ?>">
             <?= csrf_field() ?>

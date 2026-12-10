@@ -40,10 +40,12 @@ function store_product(string $slug): void
         store_not_found();
         return;
     }
+    Inventory::expireReservations(Database::pdo());
     view('product', [
         'title'    => $product['name'] . ' | ' . setting('shop_name'),
         'product'  => $product,
         'variants' => db_variants((int)$product['id']),
+        'inv'      => Inventory::row(Database::pdo(), (int)$product['id'], null),
         'related'  => db_related((int)$product['category_id'], (int)$product['id'], 4),
     ]);
 }

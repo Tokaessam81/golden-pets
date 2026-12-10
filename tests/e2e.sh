@@ -62,7 +62,8 @@ ck "السلة فضيت بعد الطلب" 200 "$(code -b $CJ $BASE/cart)"
 grep -q "مفيش" /tmp/s5.html && true
 curl -s -b $CJ "$BASE/cart" -o /tmp/s6.html; has "السلة فاضية" "السلة فاضية" /tmp/s6.html
 ck "الطلب في الداتابيز" 1 "$(q 'select count(*) from orders')"
-ck "المخزون نقص" 19 "$(q 'select stock from products where id=1')"
+ck "المخزون اتحجز (٢٤ ساعة) مش اتخصم" 20 "$(q 'select stock from products where id=1')"
+ck "الحجز متسجل على الطلب" 1 "$(q "select count(*) from order_items where reservation_state='held'")"
 ck "الكوبون اتستخدم" 1 "$(q 'select uses from coupons where code="WELCOME10"')"
 ck "صفحة طلب مش في السيشن متمنع" 302 "$(code "$BASE/order/$CODE")"
 

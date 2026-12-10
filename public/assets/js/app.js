@@ -151,6 +151,63 @@
     });
   });
 
+  /* Weight selling: mode toggle + live price */
+  var weightForm = document.querySelector('form.js-add[data-ppk]');
+  if (weightForm) {
+    var ppk = parseFloat(weightForm.dataset.ppk) || 0;
+    var minG = parseInt(weightForm.dataset.min, 10) || 0;
+    var stepG = parseInt(weightForm.dataset.step, 10) || 50;
+    var sealedBlock = weightForm.querySelector('.js-sealed-block');
+    var looseBlock = weightForm.querySelector('.js-loose-block');
+    var weightInput = weightForm.querySelector('input[name="weight_kg"]');
+    var totalEl = weightForm.querySelector('.js-weight-total');
+    var noteEl = weightForm.querySelector('.js-weight-note');
+    var money = function (v) { return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(v) + ' ج.م'; };
+    var gramsOf = function (kg) { return Math.round((parseFloat(kg) || 0) * 1000); };
+
+    var paint = function () {
+      var mode = weightForm.querySelector('input[name="sell_mode"]:checked');
+      var loose = mode && mode.value === 'loose';
+      if (sealedBlock) sealedBlock.hidden = loose;
+      if (looseBlock) looseBlock.hidden = !loose;
+      weightForm.querySelectorAll('.mode-opt').forEach(function (o) {
+        var r = o.querySelector('input');
+        o.classList.toggle('is-on', !!(r && r.checked));
+      });
+    };
+    var paintTotal = function () {
+      if (!weightInput || !totalEl) return;
+      var g = gramsOf(weightInput.value);
+      var ok = g > 0 && g >= minG;
+      totalEl.textContent = ok ? money(g / 1000 * ppk) : '—';
+      if (noteEl) {
+        noteEl.classList.toggle('is-bad', !ok);
+        noteEl.textContent = !ok
+          ? 'أقل وزن ' + (minG / 1000) + ' كجم'
+          : 'الوزن ' + (g >= 1000 ? (g / 1000) + ' كجم' : g + ' جرام') + ' · خطوة ' + (stepG / 1000) + ' كجم';
+      }
+      var submit = looseBlock && looseBlock.querySelector('button[type="submit"]');
+      if (submit) submit.disabled = !ok;
+    };
+    weightForm.querySelectorAll('input[name="sell_mode"]').forEach(function (r) { r.addEventListener('change', paint); });
+    weightForm.querySelectorAll('input[name="preset_weight"]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        if (weightInput && r.dataset.grams) {
+          weightInput.value = (parseInt(r.dataset.grams, 10) / 1000).toString();
+          paintTotal();
+        }
+      });
+    });
+    if (weightInput) {
+      weightInput.addEventListener('input', function () {
+        weightForm.querySelectorAll('input[name="preset_weight"]').forEach(function (r) { r.checked = false; });
+        paintTotal();
+      });
+    }
+    paint();
+    paintTotal();
+  }
+
   /* Admin: variants editor */
   var editor = document.getElementById('variantsEditor');
   var addBtn = document.getElementById('addVariant');

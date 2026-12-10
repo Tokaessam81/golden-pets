@@ -38,6 +38,7 @@ final class Database
         $pdo = self::pdo();
         try {
             $pdo->query('SELECT 1 FROM settings LIMIT 1');
+            self::upgrade();
             self::upgradeProductImages();
             return; // متسطبّع خلاص
         } catch (Throwable $e) {
@@ -154,6 +155,29 @@ final class Database
                 note VARCHAR(200) NOT NULL DEFAULT '',
                 created_at VARCHAR(19) NOT NULL
             )$engine",
+            "CREATE TABLE IF NOT EXISTS inventory (
+                id $pk,
+                product_id INT NOT NULL,
+                variant_id INT NOT NULL DEFAULT 0,
+                sealed_units INT NOT NULL DEFAULT 0,
+                unit_weight_grams INT NOT NULL DEFAULT 0,
+                loose_grams INT NOT NULL DEFAULT 0,
+                reserved_grams INT NOT NULL DEFAULT 0,
+                updated_at VARCHAR(19) NOT NULL
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS stock_movements (
+                id $pk,
+                product_id INT NOT NULL,
+                variant_id INT NOT NULL DEFAULT 0,
+                order_id INT NULL,
+                kind VARCHAR(20) NOT NULL,
+                units_delta INT NOT NULL DEFAULT 0,
+                grams_delta INT NOT NULL DEFAULT 0,
+                sealed_after INT NOT NULL DEFAULT 0,
+                loose_after INT NOT NULL DEFAULT 0,
+                note VARCHAR(200) NOT NULL DEFAULT '',
+                created_at VARCHAR(19) NOT NULL
+            )$engine",
             "CREATE TABLE IF NOT EXISTS contact_messages (
                 id $pk,
                 name VARCHAR(120) NOT NULL,
@@ -169,6 +193,7 @@ final class Database
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at)');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_items_order ON order_items (order_id)');
 
+        self::upgrade();
         self::seed($pdo);
     }
 
@@ -278,6 +303,101 @@ final class Database
             if ((int)$chk->fetchColumn() === 0) {
                 $cins2->execute($c);
             }
+        }
+    }
+
+    /** ترقية إضافية: أعمدة جديدة وجداول المخزون بالوزن — من غير ما تلمس البيانات القديمة. */
+    private static function upgrade(): void
+    {
+        $pdo = self::pdo();
+        $mysql = app_config('db')['driver'] === 'mysql';
+        $pk = $mysql ? 'INT AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS inventory (
+            id $pk, product_id INT NOT NULL, variant_id INT NOT NULL DEFAULT 0,
+            sealed_units INT NOT NULL DEFAULT 0, unit_weight_grams INT NOT NULL DEFAULT 0,
+            loose_grams INT NOT NULL DEFAULT 0, reserved_grams INT NOT NULL DEFAULT 0,
+            updated_at VARCHAR(19) NOT NULL
+        )$engine");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS stock_movements (
+            id $pk, product_id INT NOT NULL, variant_id INT NOT NULL DEFAULT 0, order_id INT NULL,
+            kind VARCHAR(20) NOT NULL, units_delta INT NOT NULL DEFAULT 0, grams_delta INT NOT NULL DEFAULT 0,
+            sealed_after INT NOT NULL DEFAULT 0, loose_after INT NOT NULL DEFAULT 0,
+            note VARCHAR(200) NOT NULL DEFAULT '', created_at VARCHAR(19) NOT NULL
+        )$engine");
+        try {
+            $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_key ON inventory (product_id, variant_id)');
+            $pdo->exec('CREATE INDEX IF NOT EXISTS idx_movements_product ON stock_movements (product_id)');
+        } catch (Throwable $e) {
+            // الفهرس موجود
+        }
+
+        $add = [
+            'products' => [
+                'sale_mode'         => "VARCHAR(10) NOT NULL DEFAULT 'sealed'",
+                'unit_weight_grams' => 'INT NOT NULL DEFAULT 0',
+                'price_per_kg'      => 'DECIMAL(10,2) NOT NULL DEFAULT 0',
+                'min_weight_grams'  => 'INT NOT NULL DEFAULT 0',
+                'weight_step_grams' => 'INT NOT NULL DEFAULT 0',
+                'preset_weights'    => "VARCHAR(200) NOT NULL DEFAULT ''",
+            ],
+            'product_variants' => [
+                'unit_weight_grams' => 'INT NOT NULL DEFAULT 0',
+                'price_per_kg'      => 'DECIMAL(10,2) NOT NULL DEFAULT 0',
+                'min_weight_grams'  => 'INT NOT NULL DEFAULT 0',
+                'weight_step_grams' => 'INT NOT NULL DEFAULT 0',
+                'preset_weights'    => "VARCHAR(200) NOT NULL DEFAULT ''",
+            ],
+            'order_items' => [
+                'sell_mode'         => "VARCHAR(10) NOT NULL DEFAULT 'sealed'",
+                'weight_grams'      => 'INT NOT NULL DEFAULT 0',
+                'reserved_grams'    => 'INT NOT NULL DEFAULT 0',
+                'reservation_state' => "VARCHAR(10) NOT NULL DEFAULT 'none'",
+                'reserved_at'       => 'VARCHAR(19) NULL',
+            ],
+        ];
+        foreach ($add as $table => $cols) {
+            $existing = [];
+            try {
+                if ($mysql) {
+                    $q = $pdo->query("SHOW COLUMNS FROM $table");
+                    foreach ($q->fetchAll() as $r) {
+                        $existing[] = (string)$r['Field'];
+                    }
+                } else {
+                    $q = $pdo->query("PRAGMA table_info($table)");
+                    foreach ($q->fetchAll() as $r) {
+                        $existing[] = (string)$r['name'];
+                    }
+                }
+            } catch (Throwable $e) {
+                continue;
+            }
+            if (!$existing) {
+                continue;
+            }
+            foreach ($cols as $col => $def) {
+                if (!in_array($col, $existing, true)) {
+                    try {
+                        $pdo->exec("ALTER TABLE $table ADD COLUMN $col $def");
+                    } catch (Throwable $e) {
+                        // العمود اتضاف
+                    }
+                }
+            }
+        }
+
+        // نبني صفوف المخزون للمنتجات والمتغيرات اللي لسه مالهاش صف
+        try {
+            $pdo->exec('INSERT INTO inventory (product_id, variant_id, sealed_units, unit_weight_grams, loose_grams, reserved_grams, updated_at)
+                SELECT p.id, 0, CASE WHEN p.stock > 0 THEN p.stock ELSE 0 END, CASE WHEN p.unit_weight_grams > 0 THEN p.unit_weight_grams ELSE 0 END, 0, 0, ' . $pdo->quote(date('Y-m-d H:i:s')) . '
+                FROM products p WHERE NOT EXISTS (SELECT 1 FROM inventory i WHERE i.product_id = p.id AND i.variant_id = 0)');
+            $pdo->exec('INSERT INTO inventory (product_id, variant_id, sealed_units, unit_weight_grams, loose_grams, reserved_grams, updated_at)
+                SELECT v.product_id, v.id, CASE WHEN v.stock > 0 THEN v.stock ELSE 0 END, CASE WHEN v.unit_weight_grams > 0 THEN v.unit_weight_grams ELSE 0 END, 0, 0, ' . $pdo->quote(date('Y-m-d H:i:s')) . '
+                FROM product_variants v WHERE NOT EXISTS (SELECT 1 FROM inventory i WHERE i.product_id = v.product_id AND i.variant_id = v.id)');
+        } catch (Throwable $e) {
+            // لو الفهرسة/الإدخال فشل الموقع يكمل
         }
     }
 

@@ -470,3 +470,29 @@ button{font-family:inherit}
   .gallery{grid-template-columns:1fr}
   .gallery .g1{grid-column:span 1}
 }
+
+/* ---------- البيع بالوزن ---------- */
+.sell-mode{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:.9rem 0 .4rem}
+.mode-opt{display:flex;align-items:center;gap:.55rem;padding:.7rem .8rem;border:1.5px solid rgba(0,0,0,.12);border-radius:14px;cursor:pointer;background:#fff;transition:border-color .2s,box-shadow .2s}
+.mode-opt input{position:absolute;opacity:0;pointer-events:none}
+.mode-opt b{display:block;font-size:.95rem;color:var(--ink)}
+.mode-opt small{display:block;color:#6b6b6b;font-size:.78rem;margin-top:.15rem}
+.mode-opt .m-ic{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#f4efe3;color:var(--ink);flex:none}
+.mode-opt.is-on{border-color:var(--gold,#c9a227);box-shadow:0 0 0 3px rgba(201,162,39,.14)}
+.mode-opt:has(input:disabled){opacity:.45;cursor:not-allowed}
+.weight-box{margin-top:.6rem}
+.weight-box .label{display:block;font-weight:700;margin-bottom:.45rem;color:var(--ink)}
+.weight-chips{display:flex;flex-wrap:wrap;gap:.45rem}
+.weight-chip{position:relative;display:flex;flex-direction:column;align-items:center;gap:.1rem;padding:.5rem .8rem;border:1.5px solid rgba(0,0,0,.12);border-radius:12px;background:#fff;cursor:pointer;font-weight:700;color:var(--ink)}
+.weight-chip input{position:absolute;opacity:0;pointer-events:none}
+.weight-chip small{font-weight:500;color:#6b6b6b;font-size:.76rem}
+.weight-chip:has(input:checked){border-color:var(--gold,#c9a227);box-shadow:0 0 0 3px rgba(201,162,39,.14)}
+.weight-chip:has(input:disabled){opacity:.4;cursor:not-allowed}
+.weight-entry{display:flex;align-items:flex-end;gap:.8rem;margin-top:.7rem;flex-wrap:wrap}
+.weight-entry .field{flex:1 1 200px;margin:0}
+.weight-live{display:flex;flex-direction:column;align-items:flex-end;min-width:110px}
+.weight-live .wl-label{font-size:.78rem;color:#6b6b6b}
+.weight-live b{font-size:1.25rem;color:var(--ink)}
+.weight-note{margin:.5rem 0 .8rem;font-size:.82rem;color:#6b6b6b}
+.weight-note.is-bad{color:#b3261e}
+@media (max-width:520px){.sell-mode{grid-template-columns:1fr}}

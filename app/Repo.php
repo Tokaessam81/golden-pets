@@ -162,16 +162,12 @@ function db_create_order(array $in, array $items): array
         ]);
         $orderId = (int)$pdo->lastInsertId();
 
-        $iins = $pdo->prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, variant_label, price, qty, line_total, image) VALUES (?,?,?,?,?,?,?,?,?)');
-        $stock = $pdo->prepare('UPDATE products SET stock = CASE WHEN stock >= ? THEN stock - ? ELSE 0 END WHERE id = ?');
-        $vstock = $pdo->prepare('UPDATE product_variants SET stock = CASE WHEN stock >= ? THEN stock - ? ELSE 0 END WHERE id = ?');
+        $iins = $pdo->prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, variant_label, price, qty, line_total, image, sell_mode, weight_grams) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
         foreach ($rows as $r) {
-            $iins->execute([$orderId, $r['id'], $r['variant_id'] ?? null, $r['name'], $r['variant'] ?? '', $r['price'], $r['qty'], $r['line_total'], $r['image'] ?? '']);
-            $stock->execute([$r['qty'], $r['qty'], $r['id']]);
-            if (!empty($r['variant_id'])) {
-                $vstock->execute([$r['qty'], $r['qty'], $r['variant_id']]);
-            }
+            $iins->execute([$orderId, $r['id'], $r['variant_id'] ?? null, $r['name'], $r['variant'] ?? '', $r['price'], $r['qty'], $r['line_total'], $r['image'] ?? '', $r['mode'] ?? 'sealed', (int)($r['weight_grams'] ?? 0)]);
         }
+        // الحجز ٢٤ ساعة — الخصم الفعلي بيحصل عند التأكيد
+        Inventory::reserveOrder($pdo, $orderId);
         if ($coupon) {
             $pdo->prepare('UPDATE coupons SET uses = uses + 1 WHERE id = ?')->execute([$coupon['id']]);
         }
@@ -246,10 +242,48 @@ function db_set_status(int $orderId, string $status, string $note = ''): void
         return;
     }
     $pdo = Database::pdo();
-    $pdo->prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?')
-        ->execute([$status, date('Y-m-d H:i:s'), $orderId]);
-    $pdo->prepare('INSERT INTO order_history (order_id, status, note, created_at) VALUES (?,?,?,?)')
-        ->execute([$orderId, $status, mb_substr($note, 0, 200), date('Y-m-d H:i:s')]);
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?')
+            ->execute([$status, date('Y-m-d H:i:s'), $orderId]);
+        $pdo->prepare('INSERT INTO order_history (order_id, status, note, created_at) VALUES (?,?,?,?)')
+            ->execute([$orderId, $status, mb_substr($note, 0, 200), date('Y-m-d H:i:s')]);
+        if ($status === 'confirmed') {
+            Inventory::commitOrder($pdo, $orderId);
+        } elseif ($status === 'cancelled') {
+            Inventory::releaseOrder($pdo, $orderId, 'إلغاء الطلب');
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/** هل الكميات المطلوبة متاحة في المخزون؟ يرجّع رسالة الخطأ أو null. */
+function cart_stock_error(array $items): ?string
+{
+    $pdo = Database::pdo();
+    foreach ($items as $it) {
+        $inv = Inventory::row($pdo, (int)$it['id'], $it['variant_id'] ? (int)$it['variant_id'] : null);
+        $name = (string)$it['name'];
+        if (($it['mode'] ?? 'sealed') === 'loose') {
+            $need = (int)$it['weight_grams'];
+            if ($need <= 0) {
+                return 'اختار وزن صحيح لـ ' . $name . '.';
+            }
+            if ($need > Inventory::looseAvailable($inv)) {
+                return 'الوزن المطلوب من ' . $name . ' مش متاح. المتاح ' . format_grams(Inventory::looseAvailable($inv)) . ' بس.';
+            }
+        } else {
+            $need = (int)$it['qty'];
+            $free = Inventory::sealedAvailable($inv);
+            if ($need > $free) {
+                return 'الكمية المطلوبة من ' . $name . ' مش متاحة. المتاح ' . $free . ' بس.';
+            }
+        }
+    }
+    return null;
 }
 
 function db_stats(): array

@@ -18,6 +18,7 @@
         <td data-label="الحالة"><?= (int)$p['active'] === 1 ? '<span class="status-pill st-delivered">ظاهر</span>' : '<span class="status-pill st-cancelled">مخفي</span>' ?></td>
         <td class="row-actions" data-label="">
           <a class="link-more" href="<?= e(url('/admin/products/' . $p['id'] . '/edit')) ?>">تعديل</a>
+          <a class="link-more" href="<?= e(url('/admin/inventory/' . $p['id'])) ?>">المخزون</a>
           <form method="post" action="<?= e(url('/admin/products/' . $p['id'] . '/delete')) ?>" onsubmit="return confirm('تشيل المنتج من المتجر؟')">
             <?= csrf_field() ?><button class="link-danger" type="submit">شيل</button>
           </form>

@@ -209,6 +209,43 @@ function ui_icon(string $name, int $size = 22): string
     return '<svg class="ui-ic" viewBox="0 0 24 24" width="' . $size . '" height="' . $size . '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $d . '</svg>';
 }
 
+/** عرض الوزن: ٢٥٠ جرام / ١.٥ كجم */
+function format_grams(int $grams): string
+{
+    if ($grams <= 0) {
+        return '٠';
+    }
+    if ($grams < 1000) {
+        return rtrim(rtrim(number_format($grams, 0, '.', ''), '0'), '.') . ' جرام';
+    }
+    $kg = $grams / 1000;
+    $txt = rtrim(rtrim(number_format($kg, 3, '.', ''), '0'), '.');
+    return $txt . ' كجم';
+}
+
+/** تحويل وزن مكتوب بالكيلو (1.5) لجرامات صحيحة */
+function weight_to_grams($value): int
+{
+    $kg = (float)str_replace(['٫', ','], '.', (string)$value);
+    if ($kg <= 0) {
+        return 0;
+    }
+    return (int)round($kg * 1000);
+}
+
+/** أوزان جاهزة محفوظة كنص "250,500,1000" -> مصفوفة جرامات */
+function preset_weight_list($raw): array
+{
+    $out = [];
+    foreach (explode(',', (string)$raw) as $part) {
+        $g = (int)trim($part);
+        if ($g > 0) {
+            $out[] = $g;
+        }
+    }
+    return array_values(array_unique($out));
+}
+
 function statuses(): array
 {
     return [

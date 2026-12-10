@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 function checkout_show(): void
 {
+    Inventory::expireReservations(Database::pdo());
     $items = Cart::items();
     if (!$items) {
         flash('error', 'السلة فاضية. اختار حاجة الأول.');
@@ -68,6 +69,13 @@ function checkout_place(): void
         remember_old($data);
         flash('error', implode(' ', $errors));
         redirect('/checkout');
+    }
+
+    $stockError = cart_stock_error($items);
+    if ($stockError !== null) {
+        remember_old($data);
+        flash('error', $stockError);
+        redirect('/cart');
     }
 
     $order = db_create_order($data, $items);
